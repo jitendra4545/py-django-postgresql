@@ -30,6 +30,7 @@ import { emailDeliveryEnabled, sendInvitationEmail } from '../services/email.js'
 import {bufferedDriverWindow,nativeDriverWindow} from '../services/native-driver-windows.js';
 import operationsWorkspace from './operations-workspace.js';
 import {syncClientAssignments} from '../services/client-assignment-sync.js';
+import { reviewDriverExpense } from '../services/expense-review.js';
 
 const router = Router();
 router.use(requireAuth, requireRoles(ROLES.ADMIN, ROLES.STAFF));
@@ -913,28 +914,11 @@ router.patch(
     }),
   ),
   asyncHandler(async (request, response) => {
-    const result = await query(
-      `UPDATE app_driver_expenses
-          SET status=?,review_note=?,reviewed_by_user_id=?,
-              reviewed_at=NOW(),updated_at=NOW()
-        WHERE id=?`,
-      [
-        request.body.status,
-        request.body.reviewNote ?? null,
-        request.auth.userId,
-        request.params.expenseId,
-      ],
-    );
-    if (!result.affectedRows) throw notFound('Expense not found');
-    const expenseOwner = await one(
-      `SELECT d.user_id AS userId FROM app_driver_expenses e
-         JOIN drivers d ON d.id=e.driver_id
-        WHERE e.id=?`,
-      [request.params.expenseId],
-    );
-    if (expenseOwner?.userId) {
+    const result = await reviewDriverExpense({expenseId:request.params.expenseId,
+      ...request.body,actorUserId:request.auth.userId});
+    if (result.userId && !result.reused) {
       await notifyUser({
-        userId: expenseOwner.userId,
+        userId: result.userId,
         type: 'EXPENSE_REVIEW',
         title: 'Expense status updated',
         body: `Your expense is ${request.body.status.toLowerCase()}.`,

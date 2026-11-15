@@ -14,7 +14,13 @@ const escapeHtml = (value) =>
     .replaceAll("'", '&#039;');
 
 const resetUrlFor = (token) => {
-  const resetUrl = new URL(env.PASSWORD_RESET_URL);
+  let resetUrl;
+  try {
+    resetUrl = new URL(env.PASSWORD_RESET_URL, env.APP_URL);
+    if (!['http:', 'https:'].includes(resetUrl.protocol)) throw Error('Invalid reset page protocol');
+  } catch {
+    throw new AppError(503, 'PASSWORD_RESET_URL_INVALID', 'Configure PASSWORD_RESET_URL to the public backend reset page');
+  }
   resetUrl.searchParams.set('token', token);
   return resetUrl.toString();
 };
@@ -102,6 +108,13 @@ const sendTransactionalEmail = async ({ to, message, failureMessage }) => {
 };
 
 export const emailDeliveryEnabled = () => env.EMAIL_PROVIDER === 'smtp';
+
+// Authenticates to SMTP without sending a message; used by the deployment check.
+export const verifyEmailTransport = async () => {
+  const transport = smtpTransport();
+  if (!transport) throw new AppError(503, 'EMAIL_NOT_CONFIGURED', 'Set EMAIL_PROVIDER=smtp to send reset emails');
+  await transport.verify();
+};
 
 export const buildPasswordResetMessage = ({ fullName, token }) => {
   const resetUrl = resetUrlFor(token);

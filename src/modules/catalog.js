@@ -345,7 +345,7 @@ router.get(
     const rentType = { CHAUFFEUR: 1, CAR_RENTAL: 2, TRANSFER: 3 }[request.query.serviceCode];
     const items = await query(
       `SELECT id, COALESCE(NULLIF(title_en,''),title) AS title, description, based_on AS basedOn, rate_type AS rateType,
-              amount, 0 AS taxable
+              amount, 1 AS taxable
          FROM rental_options
         WHERE show_on_frontend = 1 AND deleted_at IS NULL
           AND (? IS NOT NULL OR rent_type=?)

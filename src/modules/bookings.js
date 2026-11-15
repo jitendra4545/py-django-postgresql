@@ -80,9 +80,10 @@ const legSchema = z.object({
 });
 const detailsSchema = z.object({
   vehicleClassId: z.number().int().positive(),
-  // Omission allows an included (free) half-coverage policy to be selected
-  // by the quote service. Explicit NONE is still honored for compatibility.
-  insuranceType: z.enum(['NONE', 'HALF', 'FULL']).optional(),
+  vehicleId: z.number().int().positive().optional(),
+  // Included half coverage stays selected. BOTH sums the configured HALF and
+  // FULL daily prices; the frontend never supplies insurance amounts.
+  insuranceType: z.enum(['NONE', 'HALF', 'FULL', 'BOTH']).optional(),
   // A blank coupon field in the booking form is not an applied coupon.
   couponCode: z.string().trim().max(64).optional(),
   passenger: z.object({

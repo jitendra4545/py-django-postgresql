@@ -84,8 +84,8 @@ const rental = await calculateQuote({
 assert.equal(rental.insuranceType, 'HALF');
 assert.equal(rental.insuranceIncluded, true);
 assert.equal(rental.lines.oneWayCharge, 12);
-assert.equal(rental.lines.totalTax, 32.4);
-assert.equal(rental.lines.total, 444);
+assert.equal(rental.lines.totalTax, 33.35);
+assert.equal(rental.lines.total, 445);
 
 const rentalThreeDays = await calculateQuote({
   ...common,
@@ -123,7 +123,8 @@ const chauffeurWithSeat = await calculateQuote({
   connection: makeConnection({ serviceCode: 'CHAUFFEUR', withChildSeat: true }),
 });
 assert.equal(chauffeurWithSeat.lines.options[0].amount, 91);
-assert.equal(chauffeurWithSeat.lines.totalTax, 89.5);
+assert.equal(chauffeurWithSeat.lines.totalTax, 96.9);
+assert.equal(chauffeurWithSeat.lines.total, 1293);
 
 const transfer = await calculateQuote({
   ...common,
@@ -140,5 +141,5 @@ assert.equal(transfer.lines.totalTax, 91.2);
 assert.equal(transfer.lines.total, 1217);
 
 console.log(
-  'PASS: full quote selection for all 3 services; native insurance and option quantities; base fee taxed and extras untaxed',
+  'PASS: full quote selection for all 3 services; client insurance prices, option quantities and service tax bases',
 );

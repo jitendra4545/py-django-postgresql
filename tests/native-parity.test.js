@@ -22,7 +22,7 @@ describe('native VAT and option calculations',()=>{
   const q=quote({serviceCode:'CHAUFFEUR',durationDays:1,optionBillingUnits:8,options:[{id:1,amount:10,based_on:1,rate_type:2,taxable:0}],optionSelections:[{optionId:1,quantity:2}]});
   expect(q.options[0].amount).toBe(160);expect(q.options[0].rateType).toBe(2);
  });
- it('leaves optional costs untaxed under the confirmed base-fee-only policy',()=>expect(quote({options:[{id:1,amount:10,based_on:2,taxable:0}],optionSelections:[{optionId:1,quantity:1}],taxes:[{id:1,amount:10}]}).total).toBe(120));
+ it('taxes optional costs under the overall excluding insurance policy',()=>expect(quote({options:[{id:1,amount:10,based_on:2,taxable:0}],optionSelections:[{optionId:1,quantity:1}],taxes:[{id:1,amount:10}]}).total).toBe(121));
  it('applies a discount before VAT while retaining existing line keys',()=>{
   const before=quote({taxes:[{id:1,amount:10}]});const after=discountQuoteLines(before,10,'EUR');
   expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());expect(after.total).toBe(99);expect(after.totalTax).toBe(9);

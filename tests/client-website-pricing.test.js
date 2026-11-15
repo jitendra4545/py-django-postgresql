@@ -23,16 +23,16 @@ const directQuote = (serviceCode, rateAmount, extras = {}) =>
     ...extras,
   });
 
-describe('confirmed base-fee tax policy and CHF arithmetic', () => {
-  it('rental: 400/day + 12 untaxed collection + 32.40 VAT = 444 payable', () => {
+describe('overall excluding insurance tax policy and CHF arithmetic', () => {
+  it('rental: 400/day + 12 collection + 33.35 VAT = 445 payable', () => {
     const q = directQuote('CAR_RENTAL', 400, { oneWayCharge: 12 });
     expect(q).toMatchObject({
       baseRate: 400,
       oneWayCharge: 12,
       netCost: 412,
-      totalTax: 32.4,
-      roundingAdjustment: -0.4,
-      total: 444,
+      totalTax: 33.35,
+      roundingAdjustment: -0.35,
+      total: 445,
     });
   });
   it('chauffeur: 13 hours * CHF 85 + CHF 89.50 VAT = CHF 1195 payable', () => {
@@ -131,10 +131,23 @@ describe('DB-driven insurance and full quote selection', () => {
       lines: { baseRate: 400, totalTax: 32.4, total: 432 },
     });
   });
-  it('honors explicit NONE instead of silently adding default coverage', async () => {
+  it('uses the booked physical vehicle insurance instead of a paid class default', async () => {
+    klass.half_insurance_amount=30;
+    const original=query.getMockImplementation();
+    query.mockImplementation(async (sql,params) => sql.includes('FROM vehicles v LEFT JOIN vehicle_insurances vi')
+      ? [{selected_vehicle_id:params[0],half_insurance_amount:30,half_insurance_text_en:'Included half cover',
+          full_insurance_amount:45,full_insurance_text_en:'Full cover'}]
+      : original(sql,params));
+    const half=await calculateQuote({...args,vehicleId:504,insuranceType:'HALF'});
+    expect(half).toMatchObject({vehicleClassId:12,insuranceType:'HALF',insuranceUnitAmount:0,
+      lines:{insuranceCost:0}});
+    const both=await calculateQuote({...args,vehicleId:504,insuranceType:'BOTH'});
+    expect(both).toMatchObject({insuranceType:'BOTH',insuranceUnitAmount:45,lines:{insuranceCost:45}});
+  });
+  it('retains included half coverage even when NONE is requested', async () => {
     const q = await calculateQuote({ ...args, insuranceType: 'NONE' });
-    expect(q.insuranceType).toBe('NONE');
-    expect(q.insuranceIncluded).toBe(false);
+    expect(q.insuranceType).toBe('HALF');
+    expect(q.insuranceIncluded).toBe(true);
   });
   it('multiplies CHF 45/day full insurance for a three-day rental', async () => {
     const q = await calculateQuote({
@@ -143,7 +156,7 @@ describe('DB-driven insurance and full quote selection', () => {
       endAt: '2026-11-13T12:00:00Z',
     });
     expect(q).toMatchObject({
-      insuranceType: 'FULL',
+      insuranceType: 'BOTH',
       insuranceUnitAmount: 45,
       insuranceBillingDays: 3,
       durationDays: 3,

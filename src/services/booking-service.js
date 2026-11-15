@@ -5,6 +5,7 @@ import { v4 as uuid } from 'uuid';
 import { AppError } from '../common/errors.js';
 import { LEGACY_RESERVATION_STATUS } from '../config/constants.js';
 import { calculateQuote } from './pricing.js';
+import { baseFeeTaxAmount } from './pricing-core.js';
 import { listAvailableVehicles } from './vehicle-availability.js';
 import { getVerifiedRouteKm } from './google-maps.js';
 import { billableUnits, LEGACY_SERVICE_TYPES } from './legacy-pricing-rules.js';
@@ -57,6 +58,7 @@ export const buildDraftQuote = async (draft) => {
     });
     let vehicle;
     for(const candidate of candidates){
+      if(details.vehicleId && Number(candidate.id)!==Number(details.vehicleId))continue;
       if(selected.some(previous=>previous.vehicleId===candidate.id&&previous.start<end&&previous.end>start))continue;
       try { await assertVehicleCapacity(null,candidate.id,details.passenger?.count??1,details.passenger?.luggageCount??0); }
       catch(error){if(error.code==='VEHICLE_CAPACITY_EXCEEDED')continue;throw error;}
@@ -107,7 +109,7 @@ export const buildDraftQuote = async (draft) => {
     total: Number(total.toFixed(2)),
     validUntil: new Date(Date.now() + 30 * 60_000).toISOString(),
   };
-  return coupon ? applyNativeCoupon(result,coupon) : result;
+  return coupon ? applyNativeCoupon(result,coupon,draft.service_code) : result;
 };
 
 const sqlDate = (iso) => new Date(iso).toISOString().slice(0, 10);
@@ -319,12 +321,12 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
         detailId,
         quote.__native?.discounts?.[index] ?? 0,
         legQuote.lines.baseRate,
-        legQuote.lines.totalTax,
+        baseFeeTaxAmount(legQuote.lines,quote.currency),
         optionalCost,
         legQuote.lines.oneWayCharge,
         legQuote.lines.chauffeurExtraCost,
         legQuote.lines.insuranceCost,
-        draft.service_code==='CAR_RENTAL' ? legQuote.lines.netCost+legQuote.lines.totalTax : legQuote.lines.netCost,
+        draft.service_code==='CAR_RENTAL' ? Math.round(legQuote.lines.netCost+legQuote.lines.totalTax) : legQuote.lines.netCost,
         legQuote.lines.totalTax,
         legQuote.lines.total,
         auth.userId,

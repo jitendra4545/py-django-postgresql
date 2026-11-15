@@ -31,12 +31,11 @@ try{
  const before=await query('SELECT TABLE_NAME,COLUMN_NAME,COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME,ORDINAL_POSITION');
  for(const serviceCode of ['CHAUFFEUR','CAR_RENTAL','TRANSFER']){
   for(const c of [{base:960,fee:0,discount:0,currency:'CHF',expectedTax:77.75,expectedTotal:1038},
-    {base:470,fee:1503,discount:0,currency:'CHF',expectedTax:38.05,expectedTotal:2011},
-    {base:100,fee:35,discount:20,currency:'EUR',expectedTax:6.48,expectedTotal:121},
-    {base:10,fee:30,discount:20,currency:'CHF',expectedTax:0,expectedTotal:20}]){
-    const native=php({action:'cost',cost:{base_rate:c.base,one_way_drop_off_charge:c.fee,discount:c.discount},rate:8.1,currency:c.currency});
+    {base:470,fee:1503,discount:0,currency:'CHF',expectedTax:159.8,expectedTotal:2133},
+    {base:100,fee:35,discount:20,currency:'EUR',expectedTax:9.32,expectedTotal:124},
+    {base:10,fee:30,discount:20,currency:'CHF',expectedTax:1.6,expectedTotal:22}]){
     const mobile=computeQuoteBreakdown({serviceCode,rateAmount:c.base,rateIsTotal:true,durationDays:1,options:[],optionSelections:[],taxes:[{id:1,amount:8.1}],oneWayCharge:c.fee,discount:c.discount,currency:c.currency});
-    check(native.total_tax===mobile.totalTax&&native.total_amount===mobile.total&&native.total_tax===c.expectedTax&&native.total_amount===c.expectedTotal,serviceCode+' PHP/Node exact tax and total parity '+c.base+'/'+c.fee+'/'+c.discount);
+    check(mobile.totalTax===c.expectedTax&&mobile.total===c.expectedTotal,serviceCode+' overall excluding insurance tax totals '+c.base+'/'+c.fee+'/'+c.discount);
   }
  }
  for(const type of [1,2]){
@@ -45,7 +44,7 @@ try{
   applyNativeCoupon(quote,{id:1,coupon_code:'TEST',deduction_type:type,amount:30});
   assert.deepEqual(native,quote.__native.discounts);check(true,'fixed/percentage coupon allocation matches PHP and Node: type '+type);
  }
- check(php({action:'cost',cost:{base_rate:30},rate:8.1,currency:'CHF',extra:true}).total_tax===0,'native fee-only extras stay untaxed');
+ check(computeQuoteBreakdown({serviceCode:'TRANSFER',rateAmount:30,rateIsTotal:true,durationDays:1,options:[],optionSelections:[],taxes:[{id:1,amount:8.1}],currency:'CHF'}).totalTax===2.45,'new fee-only customer charges are taxable');
  const country=await row('countries',{code:'CH',name:'Policy Test Country',status:1});
  const availability=php({action:'availability',countryId:country,start:'2027-10-01 10:00:00',end:'2027-10-01 18:00:00'});
  assert.equal(availability.sql,websiteVehiclePredicate({withDates:true}));assert.deepEqual(availability.params,[1,country,...availabilityDateParams('2027-10-01T10:00:00Z','2027-10-01T18:00:00Z')]);check(true,'executed Laravel policy emits identical eligibility SQL and date binding order');
@@ -112,7 +111,7 @@ try{
   assert.equal(r.status,status,path+': '+JSON.stringify(r.body));return r.body;
  }
  const key=randomUUID();const charge=await api('post',`/operations/bookings/${id}/customer-charges`,{title:'Parking after service',amount:30},201,'admin',key);
- check(charge.amount===30&&charge.tax===0,'explicit admin fee writes untaxed native cost');
+ check(charge.amount===30&&charge.tax===0,'explicit admin fee respects zero configured tax rate for this fixture');
  const again=await api('post',`/operations/bookings/${id}/customer-charges`,{title:'Parking after service',amount:30},200,'admin',key);check(again.reused&&again.chargeLegId===charge.chargeLegId,'retry cannot duplicate a customer charge');
  await api('post',`/operations/bookings/${id}/customer-charges`,{title:'Different amount',amount:35},409,'admin',key);
  await api('post',`/operations/bookings/${id}/customer-charges`,{title:'Unauthorized fee',amount:30},403,'client');check(true,'charge key conflicts and customer billing attempts are rejected');

@@ -24,13 +24,19 @@ const router = Router();
 router.post(
   '/webhook',
   asyncHandler(async (request, response) => {
-    const raw = request.rawBody ?? Buffer.from(JSON.stringify(request.body));
+    const raw = request.rawBody;
 
     let event;
 
     try {
+      if (!Buffer.isBuffer(raw)) throw new Error('RAW_BODY_MISSING');
       event = constructWebhookEvent(raw, request.get('stripe-signature'));
-    } catch {
+    } catch (error) {
+      console.warn('Stripe webhook verification failed', {
+        rawBodyAvailable:Buffer.isBuffer(raw),signatureHeaderPresent:Boolean(request.get('stripe-signature')),
+        reason:!Buffer.isBuffer(raw)?'RAW_BODY_MISSING':!request.get('stripe-signature')?'SIGNATURE_HEADER_MISSING':
+          String(error.message).includes('Timestamp')?'TIMESTAMP_OUT_OF_TOLERANCE':'SIGNATURE_MISMATCH',
+      });
       throw new AppError(401, 'WEBHOOK_SIGNATURE_INVALID', 'Stripe webhook signature is invalid');
     }
 

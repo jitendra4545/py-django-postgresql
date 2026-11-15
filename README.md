@@ -1,3 +1,7 @@
+# Drive Luxury v2.8.0 update
+
+Read [Booking finance changes](docs/BOOKING_FINANCE_V2.8.md) for the latest tax, expenses, payment and deployment behavior.
+
 # Drive Luxury 2.6.2
 
 Current shared policies, native table mapping, additional expenses and remaining integration: [docs/LEGACY_ADAPTER_REPORT.md](docs/LEGACY_ADAPTER_REPORT.md). Workbench test-agent setup: [docs/AGENT_TESTING_WORKBENCH.md](docs/AGENT_TESTING_WORKBENCH.md). Validation: [docs/VALIDATION.md](docs/VALIDATION.md). The combined bundle also includes changed Laravel source; apply its change list to the existing complete website.

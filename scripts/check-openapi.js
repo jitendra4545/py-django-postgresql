@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 
 const modules = {
+  'src/modules/booking-finance.js': '',
   'src/modules/mobile-enhancements.js': '',
   'src/modules/auth.js': '/auth',
   'src/modules/catalog.js': '/catalog',
@@ -33,6 +34,8 @@ for (const [filename, prefix] of Object.entries(modules)) {
 const spec = JSON.parse(fs.readFileSync('docs/openapi.json', 'utf8'));
 Object.assign(spec.paths,JSON.parse(fs.readFileSync('docs/operations-workspace-openapi.json','utf8')).paths);
 Object.assign(spec.paths,JSON.parse(fs.readFileSync('docs/mobile-enhancements-openapi.json','utf8')).paths);
+for(const [path,methods] of Object.entries(JSON.parse(fs.readFileSync('docs/booking-finance-openapi.json','utf8')).paths))
+  spec.paths[path]={...spec.paths[path],...methods};
 const documented = new Set();
 for (const [path, pathItem] of Object.entries(spec.paths)) {
   for (const method of ['get', 'post', 'put', 'patch', 'delete']) {

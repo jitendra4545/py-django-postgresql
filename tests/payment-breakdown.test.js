@@ -11,16 +11,16 @@ describe('customer cost information',()=>{
   expect(b.sections[0].rate).toMatchObject({unit:'HOUR',unitAmount:120,quantity:8,baseAmount:960});
   expect(b.sections[0].totals).toMatchObject({tax:77.75,roundingAdjustment:.25,total:1038});
  });
- it('shows rental collection separately and preserves the agreed base-only tax',()=>{
-  const b=breakdownFromQuote({currency:'CHF',total:2011,legs:[{billableUnits:1,isPickupAndCollection:true,lines:lines(470,{oneWayCharge:1503})}]},{serviceCode:'CAR_RENTAL'});
+ it('shows rental collection separately and includes it in VAT',()=>{
+  const b=breakdownFromQuote({currency:'CHF',total:2133,legs:[{billableUnits:1,isPickupAndCollection:true,lines:lines(470,{oneWayCharge:1503})}]},{serviceCode:'CAR_RENTAL'});
   expect(b.sections[0].rate).toMatchObject({unit:'DAY',unitAmount:470,quantity:1});
   expect(b.sections[0].rows.find(r=>r.key==='oneWayCharge')).toMatchObject({label:'Pickup and collection fee',amount:1503});
-  expect(b.sections[0].totals).toMatchObject({netCost:1973,tax:38.05,total:2011,roundingAdjustment:-.05});
+  expect(b.sections[0].totals).toMatchObject({netCost:1973,tax:159.8,total:2133,roundingAdjustment:.2});
  });
  it('describes transfers as a trip fare and includes named selected extras',()=>{
   const l=lines(200,{options:[{id:9,title:'Child seat',amount:10,based_on:2}],optionSelections:[{optionId:9,quantity:1}]});
   const b=breakdownFromQuote({currency:'CHF',total:l.total,legs:[{lines:l,distanceKm:20}]},{serviceCode:'TRANSFER'});
-  expect(b.sections[0].rate.unit).toBe('TRIP');expect(b.sections[0].options[0].title).toBe('Child seat');expect(b.sections[0].tax.taxableBase).toBe(200);
+  expect(b.sections[0].rate.unit).toBe('TRIP');expect(b.sections[0].options[0].title).toBe('Child seat');expect(b.sections[0].tax.taxableBase).toBe(210);
  });
  it('keeps private coupon metadata private and reconciles every displayed row',()=>{
   const b=breakdownFromQuote({currency:'CHF',total:108,__native:{discounts:[10]},legs:[{billableHours:2,lines:{...lines(110),totalTax:8.1,total:108}}]},{serviceCode:'CHAUFFEUR'});

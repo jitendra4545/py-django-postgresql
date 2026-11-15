@@ -1,0 +1,312 @@
+2026-11-14  7:46:17 0 [Warning] failed to retrieve the MAC address
+2026-11-14  7:46:17 0 [Warning] Could not increase number of max_open_files to more than 16384 (request: 32191)
+Exact supplied dump imported; failures: 0
+PASS read-only contract accepts unmodified supplied schema
+PASS runtime rejects schema mutation
+GET /api/v1/catalog/vehicle-classes?serviceCode=CHAUFFEUR&countryId=266&cityId=630&passengerCount=6&startAt=2027-09-01T10:00:00Z&endAt=2027-09-01T12:00:00Z 200 14.772 ms - -
+PASS shared catalog excludes future and blocked vehicles while retaining country fallback and missing dimensions
+PASS vehicle class JSON keys unchanged
+PASS pickup-city vehicle preferred before country-wide fallback
+GET /api/v1/catalog/options?serviceCode=CHAUFFEUR&vehicleClassId=267 200 2.665 ms - 110
+PASS class-mapped website add-on survives historical service/status mismatch and is taxable
+PASS quote taxes booking and extras and applies website chauffeur option units
+PASS concurrent post-payment balance refresh creates one 30 payment, even after 48 hours
+GET /api/v1/bookings/12757 200 38.001 ms - -
+PASS native completed booking exposes extra costs with unchanged mobile fields and no fake journey leg
+PASS booking response envelope exactly retains original keys
+GET /api/v1/bookings?status=UNPAID 200 26.800 ms - 416
+PASS completed booking with later expense appears in existing UNPAID list
+POST /api/v1/payments/21/retry 200 24.574 ms - 158
+POST /api/v1/payments/21/mock-confirm 200 18.420 ms - 25
+GET /api/v1/bookings/12757 200 15.201 ms - -
+PASS top-up settles native ledger and preserves completed trip
+GET /api/v1/bookings/12758 200 30.489 ms - -
+PASS unpaid base and additional expense merge into one 130 payment
+POST /api/v1/payments/22/retry 200 19.340 ms - 158
+GET /api/v1/bookings/12758 200 11.875 ms - -
+PASS admin increase on an initialized unpaid attempt remains payable
+POST /api/v1/payments/22/retry 200 21.040 ms - 187
+PASS retry cancels previous attempt and creates a fresh idempotent intent for combined 150 balance
+POST /api/v1/payments/webhook 200 26.226 ms - 17
+Duplicate Stripe webhook acknowledged { eventId: 'evt_e08f3f9e-9179-49d5-9320-7696e46cd554', paymentId: 22 }
+POST /api/v1/payments/webhook 200 2.760 ms - 34
+PASS duplicate webhook records one native payment
+POST /api/v1/payments/23/retry 200 12.757 ms - 158
+GET /api/v1/bookings/12759 200 12.403 ms - -
+PASS admin full bank payment disables an initialized mobile charge
+POST /api/v1/payments/23/retry 409 10.629 ms - 92
+GET /api/v1/payments/24 200 19.964 ms - 163
+PASS payment polling refreshes admin-added optional cost without counting it twice
+GET /api/v1/bookings/12760 200 7.564 ms - -
+PASS retired admin history cannot inflate active reservation prices
+GET /api/v1/bookings/12760 200 8.247 ms - -
+PASS native parent status and currency override stale mobile-only metadata
+PASS partial native payments are deducted from original plus extras
+PASS unrelated custom-invoice payment does not reduce reservation balance
+PASS internal driver/provider costs never become customer expenses
+PASS legacy paid flag without ledger cannot rebill original fare
+GET /api/v1/bookings/12763 200 22.741 ms - -
+PASS native driver roles and active vehicle class appear without metadata triggers
+GET /api/v1/bookings/12763 200 11.875 ms - -
+PASS admin driver removal cancels stale public role
+GET /api/v1/bookings/12763 200 8.820 ms - -
+PASS native admin trip status maps directly to mobile completion
+GET /api/v1/bookings/12763 200 10.346 ms - -
+PASS clearing native admin trip status clears stale driver progress
+GET /api/v1/bookings/12763 200 12.965 ms - -
+PASS native parent cancellation overrides stale mobile metadata
+POST /api/v1/chauffeur/assignments/6/acknowledge 200 16.621 ms - 32
+PASS new document identity avoids historical native IDs absent from mobile table
+POST /api/v1/chauffeur/assignments/6/expenses 201 14.359 ms - 29
+PASS driver expense with native document satisfies exact existing assignment/document FKs
+POST /api/v1/chauffeur/assignments/6/incidents 201 16.464 ms - 24
+PASS driver incident satisfies existing native assignment FK
+GET /api/v1/notifications 200 7.847 ms - 930
+PASS native notification inbox works with physical app_notifications table left untouched
+POST /api/v1/notifications/37/read 204 4.284 ms - -
+GET /api/v1/notifications/unread-count 200 2.140 ms - 11
+PASS notification read writes native morph record
+POST /api/v1/bookings/vip-requests 201 5.806 ms - 32
+GET /api/v1/bookings/manual-requests/vip 200 4.730 ms - 260
+PASS native contact inquiry read works without replacing app_vip_requests table
+PATCH /api/v1/operations/vip-requests/1681 200 7.037 ms - 32
+GET /api/v1/bookings/manual-requests/vip 200 2.656 ms - 266
+PASS inquiry operations update native contact adapter
+POST /api/v1/communication/bookings/12763/conversation 201 24.514 ms - 48
+POST /api/v1/communication/conversations/2/messages 201 41.805 ms - 174
+GET /api/v1/communication/conversations/2/messages 200 12.271 ms - 218
+PASS native messages readable without database views
+GET /api/v1/chauffeur/documents 200 15.145 ms - 150
+PASS native document projection preserves chauffeur document response
+GET /api/v1/client/dashboard 200 17.597 ms - -
+PASS client dashboard derives native lifecycle without trigger installation
+POST /api/v1/bookings/drafts 201 5.416 ms - 26
+PUT /api/v1/bookings/drafts/34/details 200 9.410 ms - 26
+POST /api/v1/bookings/drafts/34/quote 200 15.599 ms - 955
+PASS existing quote response keeps internal adapter policy private
+POST /api/v1/bookings/drafts/34/checkout 201 31.563 ms - 159
+PASS existing mobile checkout creates native admin-manageable reservation
+PASS checkout updates website reserved-date ledger
+POST /api/v1/payments/27/retry 200 24.077 ms - 158
+POST /api/v1/payments/27/mock-confirm 200 16.629 ms - 25
+GET /api/v1/bookings/12764 200 11.612 ms - -
+PASS mobile checkout payment settles against native ledger
+PASS all exercised API flows leave every existing table and column unchanged
+PASS all original indexes and foreign keys remain unchanged
+PASS integration works without installing any database triggers
+EXACT-SCHEMA ADAPTER INTEGRATION: 46 checks passed
+POST /api/v1/communication/bookings/12765/conversation 201 24.953 ms - 48
+POST /api/v1/communication/conversations/3/messages 201 25.192 ms - 176
+PASS text input works while original message response keys remain unchanged
+GET /api/v1/communication/conversations/3/messages 403 6.351 ms - 103
+GET /api/v1/communication/conversations 200 12.579 ms - 350
+PASS driver added after chat creation automatically discovers existing conversation
+GET /api/v1/communication/conversations/3/messages 200 9.660 ms - 220
+PASS new chauffeur can read native booking messages
+POST /api/v1/communication/bookings/12765/conversation 201 18.262 ms - 48
+POST /api/v1/communication/bookings/12765/conversation 201 25.512 ms - 48
+POST /api/v1/communication/bookings/12765/conversation 201 32.404 ms - 48
+PASS concurrent conversation opens reuse one existing identity
+POST /api/v1/communication/conversations/3/messages 201 16.667 ms - 182
+POST /api/v1/communication/conversations/3/messages 201 19.251 ms - 183
+POST /api/v1/communication/conversations/3/read 204 7.057 ms - -
+PASS read boundary does not consume later message with identical timestamp
+GET /api/v1/communication/conversations/3/messages 403 9.294 ms - 103
+POST /api/v1/communication/conversations/3/messages 403 10.487 ms - 103
+GET /api/v1/communication/conversations 200 16.082 ms - 350
+PASS replacement chauffeur gains access and previous chauffeur loses read/send access
+GET /api/v1/communication/conversations 200 9.542 ms - 350
+PASS reassigned returning chauffeur is restored from left_at membership
+GET /api/v1/communication/conversations 200 8.254 ms - 350
+PASS assigned agency agent joins existing conversation
+GET /api/v1/communication/conversations/3/messages 403 5.902 ms - 103
+PASS revoked agent assignment immediately loses chat access
+PASS socket accepts token alias and both documented join payload forms
+PASS Laravel-native admin message is relayed through existing socket message event
+PASS unrelated chauffeur cannot join booking room
+POST /api/v1/communication/conversations/3/messages 201 21.942 ms - 181
+PASS live message reaches current room and cannot leak to reassigned driver socket
+PASS new chauffeur joins room without recreating conversation
+GET /api/v1/bookings/drafts/35/payment-breakdown 200 8.994 ms - -
+PASS draft cost information follows CHAUFFEUR calculation
+PASS chauffeur screenshot amounts reconcile exactly
+GET /api/v1/bookings/drafts/35/payment-breakdown 403 5.773 ms - 82
+GET /api/v1/bookings/drafts/36/payment-breakdown 200 4.576 ms - -
+PASS draft cost information follows CAR_RENTAL calculation
+PASS rental collection is included in taxable charges
+GET /api/v1/bookings/drafts/36/payment-breakdown 403 2.759 ms - 82
+GET /api/v1/bookings/drafts/37/payment-breakdown 200 2.318 ms - -
+PASS draft cost information follows TRANSFER calculation
+GET /api/v1/bookings/drafts/37/payment-breakdown 403 1.744 ms - 82
+GET /api/v1/catalog/vehicle-classes/275/booking-options?serviceCode=CAR_RENTAL 200 4.051 ms - 639
+PASS class extras and class-based insurance are distinct dynamic choices
+GET /api/v1/bookings/12766/payment-breakdown 200 31.274 ms - -
+PASS recorded booking details include named later expense and actual remaining balance
+DELETE /api/v1/operations/clients/8332 403 1.720 ms - 82
+DELETE /api/v1/auth/account 401 376.474 ms - 110
+DELETE /api/v1/auth/account 422 2.846 ms - 159
+DELETE /api/v1/operations/clients/8332 409 7.582 ms - 131
+PASS active client booking blocks deletion
+DELETE /api/v1/operations/chauffeurs/3755 409 4.413 ms - 136
+PASS active chauffeur must be reassigned before deletion
+DELETE /api/v1/auth/account 200 391.869 ms - 64
+PASS client self deletion marks native user and profile deleted
+GET /api/v1/client/profile 401 1.048 ms - 91
+PASS deletion revokes refresh sessions and push tokens
+PASS outstanding invitation cannot reactivate deleted account
+PASS deletion preserves native booking and receipt history
+DELETE /api/v1/auth/account 200 403.509 ms - 67
+PASS chauffeur can delete own idle account
+DELETE /api/v1/auth/account 200 379.825 ms - 69
+PASS agent can delete own account without deleting shared agency
+PASS account deletion disconnects live authenticated socket
+DELETE /api/v1/operations/chauffeurs/3754 200 6.637 ms - 67
+PASS administrator can delete an idle chauffeur by profile ID
+PASS all enhancements leave every existing table and column unchanged
+MOBILE ENHANCEMENTS INTEGRATION: 32 checks passed
+PASS CHAUFFEUR overall excluding insurance tax totals 960/0/0
+PASS CHAUFFEUR overall excluding insurance tax totals 470/1503/0
+PASS CHAUFFEUR overall excluding insurance tax totals 100/35/20
+PASS CHAUFFEUR overall excluding insurance tax totals 10/30/20
+PASS CAR_RENTAL overall excluding insurance tax totals 960/0/0
+PASS CAR_RENTAL overall excluding insurance tax totals 470/1503/0
+PASS CAR_RENTAL overall excluding insurance tax totals 100/35/20
+PASS CAR_RENTAL overall excluding insurance tax totals 10/30/20
+PASS TRANSFER overall excluding insurance tax totals 960/0/0
+PASS TRANSFER overall excluding insurance tax totals 470/1503/0
+PASS TRANSFER overall excluding insurance tax totals 100/35/20
+PASS TRANSFER overall excluding insurance tax totals 10/30/20
+PASS fixed/percentage coupon allocation matches PHP and Node: type 1
+PASS fixed/percentage coupon allocation matches PHP and Node: type 2
+PASS new fee-only customer charges are taxable
+PASS executed Laravel policy emits identical eligibility SQL and date binding order
+PASS country coverage remains bookable without capacity metadata
+PASS known undersized physical vehicle is rejected during allocation
+PASS physical maintenance block excludes overlapping search
+PASS touching timed block boundary is available
+PASS active assignment excludes vehicle even when date ledger is missing
+PASS existing leg can retain its own physical vehicle
+PASS cancelled parent does not retain stale ledger or active assignment holds
+PASS retired leg does not block current inventory
+PASS PayEngine successful server evidence accepted
+PASS unconfirmed or mismatching gateway evidence rejected
+PASS unconfirmed or mismatching gateway evidence rejected
+PASS unconfirmed or mismatching gateway evidence rejected
+PASS unconfirmed or mismatching gateway evidence rejected
+PASS unconfirmed or mismatching gateway evidence rejected
+PASS unconfirmed or mismatching gateway evidence rejected
+PASS unconfirmed or mismatching gateway evidence rejected
+PASS Workbench seed overrides an incompatible session collation
+PASS Workbench script is repeatable and never resets an existing test password
+POST /api/v1/auth/login 200 382.917 ms - 709
+PASS Workbench-created agent authenticates through real login API
+GET /api/v1/agent/clients 200 10.394 ms - 249
+PASS Workbench agent receives a ready-to-book assigned test client
+POST /api/v1/bookings/drafts 201 10.261 ms - 26
+PASS test agent can create a client booking draft
+GET /api/v1/agent/dashboard 200 9.344 ms - 95
+PASS agent dashboard reports assigned clients and all active agency bookings
+PASS agent dashboard commission matches legacy net-base agency formula
+GET /api/v1/agent/commissions 200 2.893 ms - 176
+PASS agent commission list reads the active legacy commission row
+POST /api/v1/operations/bookings/12769/customer-charges 201 18.495 ms - 183
+PASS explicit admin fee respects zero configured tax rate for this fixture
+POST /api/v1/operations/bookings/12769/customer-charges 200 5.122 ms - 146
+PASS retry cannot duplicate a customer charge
+POST /api/v1/operations/bookings/12769/customer-charges 409 4.861 ms - 99
+POST /api/v1/operations/bookings/12769/customer-charges 403 2.396 ms - 82
+PASS charge key conflicts and customer billing attempts are rejected
+GET /api/v1/bookings/12769/payment-breakdown 200 36.919 ms - -
+PASS customer sees only new 30 balance after original 100 payment
+GET /api/v1/bookings/12769 200 26.786 ms - -
+POST /api/v1/operations/bookings/12769/customer-charges 409 6.786 ms - 109
+PATCH /api/v1/operations/expenses/3 200 6.986 ms - 28
+GET /api/v1/bookings/12769/payment-breakdown 200 18.504 ms - -
+PASS driver reimbursement approval alone does not bill customer
+POST /api/v1/operations/bookings/12769/customer-charges 201 18.466 ms - 180
+POST /api/v1/operations/bookings/12769/customer-charges 409 3.533 ms - 105
+PASS approved driver expense can be billed only once across different request keys
+PASS unresolved website order disables simultaneous app payment
+GET /api/v1/bookings/12769/payment-breakdown 200 23.358 ms - -
+PASS payment breakdown disables Pay while website order is unresolved
+PASS policy, charges and test-agent setup leave schema unchanged
+SHARED POLICY INTEGRATION: 49 checks passed
+GET /api/v1/catalog/vehicle-classes?serviceCode=CAR_RENTAL&countryId=268&cityId=632&startAt=2032-10-01T10%3A00%3A00Z&endAt=2032-10-02T10%3A00%3A00Z 200 15.812 ms - 710
+PASS rental results match positive current season/day rates in website price order
+PASS historical, inactive and zero country rates cannot expose unbookable rental classes
+PASS rental search preserves shared reserved-date, maintenance, commissioning and service exclusions
+PASS country-specific rental rate takes precedence over a cheaper global rate
+PASS current rental price and pickup-city representative vehicle capacity are displayed
+PASS rental catalog retains all existing response keys
+PASS rental search representative matches checkout city preference
+GET /api/v1/catalog/vehicle-classes?serviceCode=CAR_RENTAL&countryId=268&cityId=632&startAt=2032-10-01T10%3A00%3A00Z&endAt=2032-10-02T12%3A00%3A00Z 200 4.294 ms - 710
+PASS rental grace period through 26 hours keeps the one-day rate
+GET /api/v1/catalog/vehicle-classes?serviceCode=CAR_RENTAL&countryId=268&cityId=632&startAt=2032-10-01T10%3A00%3A00Z&endAt=2032-10-08T10%3A00%3A00Z 200 2.821 ms - 186
+PASS nearest weekly rental band controls both candidates and seven-day base amount
+PASS rental quote and catalog use the same active season/day rate
+GET /api/v1/catalog/vehicle-classes?serviceCode=CAR_RENTAL&countryId=268&cityId=632&startAt=2032-10-01T10%3A00%3A00Z&endAt=2032-10-02T10%3A00%3A00Z 200 6.118 ms - 710
+PASS admin inactive price history does not replace the live rental fare
+PASS rental fix requires no database triggers
+PASS rental search and quote leave every existing table and column unchanged
+RENTAL CATALOG INTEGRATION: 13 checks passed
+POST /api/v1/chauffeur/assignments/9/expenses 201 22.818 ms - 29
+PASS chauffeur submission starts pending
+GET /api/v1/chauffeur/expenses/status?status=pending&reservationId=12771 200 9.295 ms - 503
+PASS JWT chauffeur reads own trip expense and pending alias
+GET /api/v1/chauffeur/expenses/status?reservationId=12771&driverId=3758 200 5.723 ms - 63
+PASS another driver cannot use an external driverId to view these expenses
+GET /api/v1/operations/expenses 403 1.650 ms - 82
+PATCH /api/v1/operations/expenses/4 403 2.653 ms - 82
+POST /api/v1/operations/bookings/12771/customer-charges 409 7.763 ms - 109
+PATCH /api/v1/operations/expenses/4 409 5.050 ms - 110
+GET /api/v1/operations/expenses?status=SUBMITTED 200 6.507 ms - 938
+PASS staff sees pending review queue
+PATCH /api/v1/operations/expenses/4 200 9.507 ms - 28
+GET /api/v1/chauffeur/expenses/status?status=APPROVED&reservationId=12771 200 12.683 ms - 540
+PASS admin decision and review note appear in chauffeur API
+GET /api/v1/bookings/12771/additional-charges 200 75.978 ms - -
+PASS expense approval alone never changes customer fare
+POST /api/v1/operations/bookings/12771/customer-charges 201 20.973 ms - 184
+PASS customer charge uses saved 8.1 percent VAT and currency rounding
+POST /api/v1/operations/bookings/12771/customer-charges 200 2.581 ms - 147
+PASS idempotency avoids duplicate billable charge
+POST /api/v1/operations/bookings/12771/customer-charges 409 2.126 ms - 105
+POST /api/v1/operations/bookings/12771/customer-charges 409 1.898 ms - 99
+GET /api/v1/bookings/12771/additional-charges 200 24.287 ms - -
+PASS paid initial fare exposes a separate named secondary charge only
+PASS charge breakdown uses current VAT policy
+GET /api/v1/bookings/12771/additional-charges 403 8.508 ms - 82
+GET /api/v1/operations/bookings/12771 200 26.456 ms - -
+PASS admin booking endpoint shares customer totals and expense state
+GET /api/v1/operations/workspace?view=booking&reservationId=12771 200 50.007 ms - -
+PASS existing admin workspace includes matching split-payment details
+POST /api/v1/payments/30/retry 200 27.563 ms - 158
+POST /api/v1/payments/30/mock-confirm 200 19.691 ms - 25
+GET /api/v1/bookings/12771/additional-charges 200 23.449 ms - -
+PASS secondary payment records only 22 and clears outstanding balance
+PATCH /api/v1/operations/expenses/4 200 4.025 ms - 30
+GET /api/v1/chauffeur/expenses/status?status=REIMBURSED 200 4.736 ms - 545
+PASS reimbursement status syncs independently of customer payment
+PATCH /api/v1/operations/expenses/4 409 3.890 ms - 109
+POST /api/v1/operations/bookings/12772/customer-charges 201 17.310 ms - 187
+GET /api/v1/bookings/12772/payment-breakdown 200 34.957 ms - -
+PASS unpaid or partial booking combines only outstanding original fare plus new taxed charges: 122
+POST /api/v1/payments/31/retry 200 21.390 ms - 158
+POST /api/v1/payments/31/mock-confirm 200 15.710 ms - 25
+GET /api/v1/bookings/12772/additional-charges 200 24.174 ms - -
+PASS combined payment fully settles reservation
+POST /api/v1/operations/bookings/12773/customer-charges 201 10.461 ms - 187
+GET /api/v1/bookings/12773/payment-breakdown 200 26.003 ms - -
+PASS unpaid or partial booking combines only outstanding original fare plus new taxed charges: 82
+POST /api/v1/payments/32/retry 200 28.812 ms - 158
+POST /api/v1/payments/32/mock-confirm 200 17.386 ms - 25
+GET /api/v1/bookings/12773/additional-charges 200 15.433 ms - -
+PASS combined payment fully settles reservation
+POST /api/v1/chauffeur/assignments/9/expenses 201 9.905 ms - 29
+PATCH /api/v1/operations/expenses/5 200 7.983 ms - 28
+GET /api/v1/chauffeur/expenses/status?status=REJECTED 200 5.324 ms - 530
+PASS rejected expenses and reasons are visible to submitting driver
+POST /api/v1/operations/bookings/12771/customer-charges 409 2.664 ms - 109
+PASS all finance flows preserve every existing table and column
+BOOKING FINANCE INTEGRATION: 20 checks passed
+PASS startup schema verification and HTTP health

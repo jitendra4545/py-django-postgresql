@@ -7,6 +7,7 @@ import { pageResponse } from '../common/pagination.js';
 import { getReservationForAccess } from '../services/access.js';
 import { nativeDriverWindow } from '../services/native-driver-windows.js';
 import { refreshNativeBalancePayment } from '../services/native-balance-payment.js';
+import { loadReservationPaymentBreakdown } from '../services/payment-breakdown.js';
 
 // Mounted after the existing operations ADMIN/STAFF authorization middleware.
 // Read-only staff views fill gaps in the original mutation-only mobile API.
@@ -65,7 +66,8 @@ router.get('/workspace',validate(z.object({
     ON d.id=c.reservation_details_id AND d.status=1 AND d.deleted_at IS NULL WHERE c.reservation_id=? AND c.status=1`,[q.reservationId]),
    query('SELECT id,payment_amount AS amount,payment_date AS paidAt,note,status FROM reservation_payments WHERE reservation_id=? AND status=1 AND deleted_at IS NULL ORDER BY id DESC',[q.reservationId]),
   ]);
-  return res.json({reservationId:q.reservationId,extras,vehicles,costs,nativePayments:payments,
+  const paymentBreakdown=await loadReservationPaymentBreakdown(q.reservationId);
+  return res.json({reservationId:q.reservationId,extras,vehicles,costs,nativePayments:payments,paymentBreakdown,
    financialPosition:balance.position??null,financialReview:balance.blocked?balance.reason:null,
    legs:legs.filter(d=>Number(d.is_extra_service)!==1).map(d=>({id:d.id,status:d.mobile_leg_status,
    vehicleClassId:vehicles.find(v=>v.legId===d.id)?.vehicleClassId??d.vehicle_class_id,countryId:d.pick_up_country_id,cityId:d.pick_up_city_id,

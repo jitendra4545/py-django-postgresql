@@ -1,0 +1,38 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm.
+
+> drive-luxury-backend-r1@2.8.0 build
+> npm run syntax:check && npm run lint && npm test
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm.
+
+> drive-luxury-backend-r1@2.8.0 syntax:check
+> node scripts/check-syntax.js && node scripts/check-openapi.js && node scripts/check-client-api-contract.mjs
+
+Syntax OK: 161 JavaScript files
+OpenAPI coverage OK: 111 operations
+Client contract gate passed: original route declarations and OpenAPI schema retained
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm.
+
+> drive-luxury-backend-r1@2.8.0 lint
+> eslint .
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm.
+
+> drive-luxury-backend-r1@2.8.0 test
+> vitest run
+
+
+ RUN  v5.0.3 /workspace/scratch/aae2b0d3110e/work/release-v8
+
+GET /reset-password 200 6.039 ms - -
+GET /reset-assets/reset-password.js 200 3.461 ms - -
+
+ Test Files  24 passed (24)
+      Tests  150 passed (150)
+   Start at  07:53:56
+   Duration  2.13s (tests 43%, transform 28%, import 27%, worker 2%)
+
+  Transform  transforming modules took 2.06s · 28% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+

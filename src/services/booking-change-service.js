@@ -8,7 +8,7 @@ import { getVerifiedRouteKm } from './google-maps.js';
 import { billableUnits, LEGACY_SERVICE_TYPES } from './legacy-pricing-rules.js';
 import {currentNativeLocation} from './native-locations.js';
 import {syncNativeCommissions,markNativeFinancialChange} from './native-financials.js';
-import {discountQuoteLines} from './pricing-core.js';
+import {discountQuoteLines,baseFeeTaxAmount} from './pricing-core.js';
 
 const parseJson = (value, fallback = {}) => {
   if (!value) return fallback;
@@ -313,7 +313,7 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
     pickupCollection ||= quote.isPickupAndCollection;
     const [priorCosts]=await connection.execute('SELECT discount FROM reservation_costs WHERE reservation_details_id=? AND status=1 ORDER BY id DESC LIMIT 1 FOR UPDATE',[row.id]);
     const retainedDiscount=Math.min(Number(priorCosts[0]?.discount??0),quote.lines.netCost);
-    if(retainedDiscount>0)quote.lines=discountQuoteLines(quote.lines,retainedDiscount,quote.currency);
+    if(retainedDiscount>0)quote.lines=discountQuoteLines(quote.lines,retainedDiscount,quote.currency,reservation.service_code);
     await connection.execute(
       'UPDATE reservation_costs SET status=0,updated_at=NOW() WHERE reservation_details_id=? AND status=1',
       [row.id],
@@ -330,12 +330,12 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
         row.id,
         retainedDiscount,
         quote.lines.baseRate,
-        quote.lines.totalTax,
+        baseFeeTaxAmount(quote.lines,quote.currency),
         optionalCost,
         quote.lines.oneWayCharge,
         quote.lines.chauffeurExtraCost,
         quote.lines.insuranceCost,
-        reservation.service_code==='CAR_RENTAL'?quote.lines.netCost+quote.lines.totalTax:quote.lines.netCost,
+        reservation.service_code==='CAR_RENTAL'?Math.round(quote.lines.netCost+quote.lines.totalTax):quote.lines.netCost,
         quote.lines.totalTax,
         quote.lines.total,
         actorUserId,
@@ -394,7 +394,7 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
         [
           reservation.id,
           row.id,
-          replacementVehicleId ?? assigned?.vehicle_id,
+          replacementVehicleId ?? assigned[0]?.vehicle_id,
           quote.insuranceType,
           quote.lines.insuranceCost,
           quote.insuranceText?.en,

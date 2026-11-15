@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import {BOOKING_POLICY} from './booking-policy.js';
+import { calculateBookingTotals } from './booking-totals.js';
 
 const money = (value) => new Decimal(value ?? 0);
 const roundWhole = (value) => money(value).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
@@ -40,9 +41,8 @@ export const computeQuoteBreakdown = ({
     // The existing public PHP booking flow charges rental_options.amount as a
     // configured amount, even when rate_type=2. Match that flow here.
     const amount = money(roundWhole(money(option.amount).times(quantity).times(basisMultiplier)));
-    // Confirmed client policy: tax the base service fee only. Keep the public
-    // response keys while classifying every selected extra as non-taxable.
-    nonTaxableOptions = nonTaxableOptions.plus(amount);
+    // Current policy taxes all service options; insurance is separate.
+    taxableOptions = taxableOptions.plus(amount);
     return {
       optionId: option.id,
       title: option.title,
@@ -56,7 +56,11 @@ export const computeQuoteBreakdown = ({
   const fees = money(roundWhole(oneWayCharge))
     .plus(roundWhole(chauffeurExtraCost))
     .plus(roundWhole(insuranceCost));
-  const taxableBase = Decimal.max(0, baseRate.minus(discount));
+  const net = baseRate.plus(taxableOptions).plus(nonTaxableOptions).plus(fees);
+  const totals = calculateBookingTotals(baseRate, taxableOptions.plus(nonTaxableOptions), roundWhole(insuranceCost),
+    taxes.reduce((sum, tax) => sum.plus(tax.amount), money(0)),
+    { additionalFees: roundWhole(oneWayCharge), additionalCharges: roundWhole(chauffeurExtraCost), discount, currency });
+  const taxableBase = money(totals.taxableBase);
   // Allocate the rounded aggregate VAT by cumulative rate. The displayed lines
   // sum exactly to the same VAT the native admin calculates on its summed rate.
   let cumulativeRate = money(0), previousVat = money(0);
@@ -68,8 +72,6 @@ export const computeQuoteBreakdown = ({
     return { taxId: tax.id, title: tax.title, ratePercent: Number(tax.amount), amount };
   });
   const totalTax = taxLines.reduce((sum, item) => sum.plus(item.amount), money(0));
-  const net = baseRate.plus(taxableOptions).plus(nonTaxableOptions).plus(fees);
-  const total = Decimal.max(0, net.minus(discount)).plus(totalTax);
   return {
     baseRate: baseRate.toNumber(),
     options: optionLines,
@@ -83,13 +85,23 @@ export const computeQuoteBreakdown = ({
     totalTax: roundTwo(totalTax),
     // CHF tax is displayed at 0.05 precision, but the website charges a
     // whole-franc final amount. Make that rounding difference explicit.
-    roundingAdjustment: roundTwo(money(roundWhole(total)).minus(total)),
-    total: roundWhole(total),
+    roundingAdjustment: totals.roundingAdjustment,
+    total: totals.total,
   };
 };
 
+export const serviceTaxableAmount = (_serviceCode, lines, discount=0) => Decimal.max(0,
+  money(lines.baseRate).plus(lines.taxableOptions??0).plus(lines.nonTaxableOptions??lines.optionalCost??0)
+    .plus(lines.oneWayCharge??0).plus(lines.chauffeurExtraCost??0).minus(discount));
+
+export const baseFeeTaxAmount = (lines,currency) => taxLineAmount(money(lines.baseRate)
+  .times((lines.taxes??[]).reduce((rate,tax)=>rate.plus(tax.ratePercent),money(0))).div(100),currency);
+
 export const discountQuoteLines = (lines, discount, currency) => {
-  const taxable=Decimal.max(0,money(lines.baseRate).minus(discount));
+  const totals=calculateBookingTotals(lines.baseRate,money(lines.taxableOptions??0).plus(lines.nonTaxableOptions??0),lines.insuranceCost??0,
+    lines.taxes.reduce((rate,tax)=>rate.plus(tax.ratePercent),money(0)),
+    {additionalFees:lines.oneWayCharge??0,additionalCharges:lines.chauffeurExtraCost??0,discount,currency});
+  const taxable=money(totals.taxableBase);
   let rate=money(0),prior=money(0);
   const taxes=lines.taxes.map(tax=>{
     rate=rate.plus(tax.ratePercent);
@@ -97,6 +109,5 @@ export const discountQuoteLines = (lines, discount, currency) => {
     const amount=vat.minus(prior).toNumber();prior=vat;
     return {...tax,amount};
   });
-  const total=Decimal.max(0,money(lines.netCost).minus(discount)).plus(prior);
-  return {...lines,taxes,totalTax:roundTwo(prior),roundingAdjustment:roundTwo(money(roundWhole(total)).minus(total)),total:roundWhole(total)};
+  return {...lines,taxes,totalTax:totals.totalTax,roundingAdjustment:totals.roundingAdjustment,total:totals.total};
 };

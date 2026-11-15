@@ -23,6 +23,7 @@ import {
 const router = Router();
 const email = z
   .string()
+  .trim()
   .email()
   .transform((value) => value.toLowerCase());
 
@@ -395,7 +396,7 @@ router.post(
       const [rows] = await connection.execute(
         `SELECT u.id AS user_id,p.email,p.token FROM password_resets p JOIN users u ON u.email=p.email
          WHERE p.mobile_token_hash=? AND p.created_at>DATE_SUB(NOW(),INTERVAL 30 MINUTE)
-           AND u.deleted_at IS NULL FOR UPDATE`,[tokenHash(request.body.token)]);
+           AND u.status=0 AND u.deleted_at IS NULL FOR UPDATE`,[tokenHash(request.body.token)]);
       const reset=rows[0];
       if(!reset || !(await verifyPassword(request.body.token,reset.token)))
         throw notFound('The password reset token is invalid or expired');

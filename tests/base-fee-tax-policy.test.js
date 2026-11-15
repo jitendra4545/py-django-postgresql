@@ -6,26 +6,26 @@ import {QUOTE_TAX_POLICY,assertCurrentQuoteTaxPolicy} from '../src/services/quot
 const quote=(args={})=>computeQuoteBreakdown({serviceCode:'TRANSFER',rateAmount:100,rateIsTotal:true,durationDays:1,
  options:[{id:1,title:'Child seat',amount:10,based_on:2,rate_type:1,taxable:1}],
  optionSelections:[{optionId:1,quantity:2}],taxes:[{id:1,amount:10}],oneWayCharge:10,chauffeurExtraCost:5,insuranceCost:15,...args});
-describe('confirmed base-fee-only tax',()=>{
+describe('overall charges excluding insurance tax',()=>{
  for(const serviceCode of ['CHAUFFEUR','TRANSFER','CAR_RENTAL'])for(const currency of ['EUR','CHF']){
-  it(`${serviceCode} in ${currency} taxes the base and excludes every additional component`,()=>{
+  it(`${serviceCode} in ${currency} taxes options and fees and excludes insurance`,()=>{
    const q=quote({serviceCode,currency});
-   expect(q).toMatchObject({baseRate:100,taxableOptions:0,nonTaxableOptions:20,netCost:150,totalTax:10,total:160});
+   expect(q).toMatchObject({baseRate:100,taxableOptions:20,nonTaxableOptions:0,netCost:150,totalTax:13.5,total:164});
   });
  }
- it('keeps untaxed extras in the payable amount after a coupon',()=>{
-  const q=discountQuoteLines(quote(),50,'EUR');expect(q.totalTax).toBe(5);expect(q.total).toBe(105);
+ it('reduces taxable charges before VAT when applying a coupon',()=>{
+  const q=discountQuoteLines(quote(),50,'EUR');expect(q.totalTax).toBe(8.5);expect(q.total).toBe(109);
  });
- it('caps the taxable base at zero when discount exceeds base fee',()=>{
-  const q=discountQuoteLines(quote(),120,'EUR');expect(q.totalTax).toBe(0);expect(q.total).toBe(30);
+ it('taxes remaining fees even when discount exceeds base fee',()=>{
+  const q=discountQuoteLines(quote(),120,'EUR');expect(q.totalTax).toBe(1.5);expect(q.total).toBe(32);
  });
- it('retains CHF five cent tax rounding without taxing added fees',()=>{
-  const q=quote({rateAmount:412,taxes:[{id:1,amount:8.1}],currency:'CHF'});expect(q.totalTax).toBe(33.35);expect(q.total).toBe(495);
+ it('retains CHF five cent tax rounding on booking plus fees',()=>{
+  const q=quote({rateAmount:412,taxes:[{id:1,amount:8.1}],currency:'CHF'});expect(q.totalTax).toBe(36.2);expect(q.total).toBe(498);
  });
  it('preserves the private policy marker when applying a native coupon',()=>{
   const q={currency:'EUR',__native:{taxPolicy:QUOTE_TAX_POLICY},legs:[{lines:quote()}]};
   applyNativeCoupon(q,{id:1,coupon_code:'TEN',deduction_type:2,amount:10});
-  expect(q.__native.taxPolicy).toBe(QUOTE_TAX_POLICY);expect(q.legs[0].lines.totalTax).toBe(8.5);expect(q.total).toBe(144);
+  expect(q.__native.taxPolicy).toBe(QUOTE_TAX_POLICY);expect(q.legs[0].lines.totalTax).toBe(12);expect(q.total).toBe(147);
  });
  it('accepts only quotes calculated using the current tax policy',()=>{
   expect(()=>assertCurrentQuoteTaxPolicy({__native:{taxPolicy:QUOTE_TAX_POLICY}})).not.toThrow();

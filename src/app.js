@@ -1,4 +1,5 @@
 import mobileEnhancementsRouter from './modules/mobile-enhancements.js';
+import bookingFinanceRouter from './modules/booking-finance.js';
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
@@ -29,6 +30,10 @@ const openapi = JSON.parse(readFileSync(new URL('../docs/openapi.json', import.m
 const operationsAddon=JSON.parse(readFileSync(new URL('../docs/operations-workspace-openapi.json',import.meta.url),'utf8'));
 Object.assign(openapi.paths,operationsAddon.paths);
 Object.assign(openapi.paths,JSON.parse(readFileSync(new URL('../docs/mobile-enhancements-openapi.json',import.meta.url),'utf8')).paths);
+for(const [path,methods] of Object.entries(JSON.parse(readFileSync(new URL('../docs/booking-finance-openapi.json',import.meta.url),'utf8')).paths))
+  openapi.paths[path]={...openapi.paths[path],...methods};
+openapi.components.schemas.BookingDetails.properties.insuranceType={type:'string',enum:['NONE','HALF','FULL','BOTH']};
+openapi.paths['/payments/webhook'].post.parameters=[{name:'Stripe-Signature',in:'header',required:true,schema:{type:'string'}}];
 const publicDirectory = fileURLToPath(new URL('../public', import.meta.url));
 const resetPasswordPage = fileURLToPath(new URL('../public/reset-password.html', import.meta.url));
 const app = express();
@@ -55,7 +60,7 @@ app.use(
   express.json({
     limit: '1mb',
     verify: (request, _response, buffer) => {
-      const routePath = request.originalUrl.split('?')[0];
+      const routePath = request.originalUrl.split('?')[0].replace(/\/+$/, '');
       if (
         routePath.endsWith('/payments/webhook') ||
         routePath.endsWith('/communication/telnyx/webhook')
@@ -65,10 +70,12 @@ app.use(
   }),
 );
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+morgan.token('url',request=>{const value=request.originalUrl||request.url;
+  return value.split('?')[0]==='/reset-password'?'/reset-password':value;});
 app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 app.use(rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: true, legacyHeaders: false }));
 
-app.get('/health', (_request, response) => response.json({ status: 'ok', version: '2.6.2' }));
+app.get('/health', (_request, response) => response.json({ status: 'ok', version: '2.8.0' }));
 app.use(
   '/reset-assets',
   express.static(publicDirectory, {
@@ -102,6 +109,7 @@ app.use(`${env.API_PREFIX}/notifications`, notificationRouter);
 app.use(`${env.API_PREFIX}/documents`, documentRouter);
 
 app.use(`${env.API_PREFIX}`,mobileEnhancementsRouter);
+app.use(`${env.API_PREFIX}`,bookingFinanceRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

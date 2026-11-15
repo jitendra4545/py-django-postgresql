@@ -111,7 +111,7 @@ services:
         value: noreply@example.com
       - key: PASSWORD_RESET_URL
         scope: RUN_TIME
-        value: https://api.example.com/reset-password
+        value: /reset-password
       - key: INVITATION_ACCEPT_URL
         scope: RUN_TIME
         value: driveluxury://invitation

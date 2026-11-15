@@ -74,9 +74,9 @@ try {
  const option=await row('rental_options',{title:'Child seat',title_en:'Child seat',rent_type:2,status:0,show_on_frontend:1,based_on:1,rate_type:1,amount:10,taxable:1});
  await row('rental_option_classes',{rental_option_id:option,vehicle_class_id:classes[0]});
  const options=await api('get',`/catalog/options?serviceCode=CHAUFFEUR&vehicleClassId=${classes[0]}`);
- check(options.items.some(o=>o.id===option&&o.taxable===0),'class-mapped website add-on survives historical service/status mismatch and remains untaxed');
+ check(options.items.some(o=>o.id===option&&o.taxable===1),'class-mapped website add-on survives historical service/status mismatch and is taxable');
  const q=await calculateQuote({serviceCode:'CHAUFFEUR',vehicleClassId:classes[0],countryId:country,startAt:'2027-09-01T10:00:00Z',endAt:'2027-09-01T12:00:00Z',requestedHours:2,distanceKm:0,insuranceType:'NONE',optionSelections:[{optionId:option,quantity:2}]});
- check(q.lines.baseRate===200&&q.lines.nonTaxableOptions===40&&q.lines.totalTax===16.2&&q.lines.total===256,'quote taxes base only and applies website chauffeur option units');
+ check(q.lines.baseRate===200&&q.lines.taxableOptions===40&&q.lines.totalTax===19.45&&q.lines.total===259,'quote taxes booking and extras and applies website chauffeur option units');
  async function booking(total=100,paid=0,status=1){
   const id=await row('reservations',{uuid:randomUUID(),reservation_no:'AD-'+randomUUID(),customer_id:customer,service_type:1,user_id:admin,currency:'CHF',status,payment_status:paid?20:0});
   const leg=await row('reservation_details',{reservation_id:id,status:1,is_extra_service:0,days:2,is_hourly:1,pick_up_date:'2027-09-01',drop_off_date:'2027-09-01',pick_up_time:'10:00:00',drop_off_time:'12:00:00',pick_up_location:'Geneva Airport',drop_off_location:'Geneva Center',pick_up_country_id:country,drop_off_country_id:country,pick_up_city_id:city,drop_off_city_id:city});

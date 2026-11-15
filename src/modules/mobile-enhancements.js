@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../common/async-handler.js';
 import { requireAuth, requireRoles } from '../common/auth.js';
 import { validate } from '../common/validate.js';
-import { AppError, forbidden } from '../common/errors.js';
+import { AppError, forbidden, notFound } from '../common/errors.js';
 import { one } from '../db/pool.js';
 import { verifyPassword } from '../services/passwords.js';
 import { verifyGoogleIdToken } from '../services/google-auth.js';
@@ -14,7 +14,17 @@ import { getDraftForAccess, getReservationForAccess } from '../services/access.j
 import { loadDraftPaymentBreakdown, loadReservationPaymentBreakdown } from '../services/payment-breakdown.js';
 import { addCustomerCharge } from '../services/customer-charges.js';
 import { loadBookingOptions } from '../services/booking-options.js';
+import { tokenHash } from '../services/tokens.js';
 const router=Router();
+router.post('/auth/password/verify',validate(z.object({token:z.string().min(20)})),
+  asyncHandler(async(request,response)=>{
+    const reset=await one(`SELECT p.token FROM password_resets p JOIN users u ON u.email=p.email
+      WHERE p.mobile_token_hash=? AND p.created_at>DATE_SUB(NOW(),INTERVAL 30 MINUTE)
+        AND u.status=0 AND u.deleted_at IS NULL LIMIT 1`,[tokenHash(request.body.token)]);
+    if(!reset||!(await verifyPassword(request.body.token,reset.token)))
+      throw notFound('The password reset token is invalid or expired');
+    response.set('Cache-Control','no-store').json({valid:true});
+  }));
 const deletionLimiter=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:true,legacyHeaders:false,
   handler:(_request,_response,next)=>next(new AppError(429,'ACCOUNT_DELETION_RATE_LIMITED','Too many account deletion attempts; try again later'))});
 const positiveId=z.object({profileId:z.coerce.number().int().positive()});
@@ -46,8 +56,10 @@ router.delete('/operations/agents/:profileId',requireAuth,requireRoles(1),valida
   asyncHandler(async(request,response)=>response.json(await deleteRoleAccount({kind:'AGENCY_AGENT',profileId:request.params.profileId,actor:request.auth,reason:request.body.reason}))));
 router.get('/catalog/vehicle-classes/:vehicleClassId/booking-options',
   validate(z.object({vehicleClassId:z.coerce.number().int().positive()}),'params'),
-  validate(z.object({serviceCode:z.enum(['CHAUFFEUR','CAR_RENTAL','TRANSFER'])}),'query'),
-  asyncHandler(async(request,response)=>response.json(await loadBookingOptions(request.params.vehicleClassId,request.query.serviceCode))));
+  validate(z.object({serviceCode:z.enum(['CHAUFFEUR','CAR_RENTAL','TRANSFER']),vehicleId:z.coerce.number().int().positive().optional(),
+    countryId:z.coerce.number().int().positive().optional(),cityId:z.coerce.number().int().positive().optional(),
+    startAt:z.string().datetime().optional(),endAt:z.string().datetime().optional()}),'query'),
+  asyncHandler(async(request,response)=>response.json(await loadBookingOptions(request.params.vehicleClassId,request.query.serviceCode,request.query))));
 router.get('/bookings/drafts/:draftId/payment-breakdown',requireAuth,requireRoles(1,2,4,5),
   validate(z.object({draftId:z.coerce.number().int().positive()}),'params'),
   asyncHandler(async(request,response)=>{
@@ -63,7 +75,7 @@ router.get('/bookings/:reservationId/payment-breakdown',requireAuth,requireRoles
 router.post('/operations/bookings/:reservationId/customer-charges',requireAuth,requireRoles(1),
   validate(z.object({reservationId:z.coerce.number().int().positive()}),'params'),
   validate(z.object({'idempotency-key':z.string().min(8).max(128)}).passthrough(),'headers'),
-  validate(z.object({title:z.string().trim().min(1).max(191),amount:z.number().positive().max(1000000),expenseId:z.number().int().positive().optional()})),
+  validate(z.object({title:z.string().trim().min(1).max(191),amount:z.number().positive().max(1000000),expenseId:z.number().int().positive().optional(),reservationDetailsId:z.number().int().positive().optional()})),
   asyncHandler(async(request,response)=>{
     const result=await addCustomerCharge({reservationId:request.params.reservationId,actorUserId:request.auth.userId,
       ...request.body,idempotencyKey:request.get('Idempotency-Key')});

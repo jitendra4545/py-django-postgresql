@@ -1,0 +1,366 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Drive Luxury booking finance additions",
+    "version": "2.8.0"
+  },
+  "paths": {
+    "/chauffeur/expenses/status": {
+      "get": {
+        "tags": [
+          "Booking finance"
+        ],
+        "summary": "List the authenticated chauffeur's expense statuses",
+        "description": "Driver identity comes only from the JWT. PENDING filters stored SUBMITTED rows. Returns items and meta; each item includes status, statusLabel and reviewNote.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "assignmentId",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "SUBMITTED",
+                "APPROVED",
+                "REJECTED",
+                "REIMBURSED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "perPage",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current live native database state"
+          },
+          "401": {
+            "description": "JWT required"
+          },
+          "403": {
+            "description": "Role or booking access denied"
+          }
+        }
+      }
+    },
+    "/operations/expenses": {
+      "get": {
+        "tags": [
+          "Booking finance"
+        ],
+        "summary": "List submitted chauffeur expenses for review",
+        "description": "Admin and Staff only. Approving or reimbursing an outlay never automatically charges the customer.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "assignmentId",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "SUBMITTED",
+                "APPROVED",
+                "REJECTED",
+                "REIMBURSED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "perPage",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current live native database state"
+          },
+          "401": {
+            "description": "JWT required"
+          },
+          "403": {
+            "description": "Role or booking access denied"
+          }
+        }
+      }
+    },
+    "/operations/expenses/{expenseId}": {
+      "get": {
+        "tags": [
+          "Booking finance"
+        ],
+        "summary": "Read expense details",
+        "description": "",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "expenseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current live native database state"
+          },
+          "401": {
+            "description": "JWT required"
+          },
+          "403": {
+            "description": "Role or booking access denied"
+          }
+        }
+      }
+    },
+    "/bookings/{reservationId}/additional-charges": {
+      "get": {
+        "tags": [
+          "Booking finance"
+        ],
+        "summary": "Read customer charges and combined or secondary payment allocation",
+        "description": "Returns existing payment-breakdown keys plus allocation: collectionMode NONE/COMBINED/SECONDARY, primary and additional subtotals, and named additional items. Use payment.paymentId with POST /payments/{id}/retry.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current live native database state"
+          },
+          "401": {
+            "description": "JWT required"
+          },
+          "403": {
+            "description": "Role or booking access denied"
+          }
+        }
+      }
+    },
+    "/operations/bookings/{reservationId}": {
+      "get": {
+        "tags": [
+          "Booking finance"
+        ],
+        "summary": "Read admin booking, expense and split-payment details",
+        "description": "Admin and Staff only. Includes booking data, paymentBreakdown and paginated expenses.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current live native database state"
+          },
+          "401": {
+            "description": "JWT required"
+          },
+          "403": {
+            "description": "Role or booking access denied"
+          }
+        }
+      }
+    },
+    "/auth/password/verify": {
+      "post": {
+        "summary": "Check a single-use 30-minute email reset token",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 20
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Valid token; response valid=true"
+          },
+          "404": {
+            "description": "Token invalid, expired or already consumed"
+          }
+        }
+      }
+    },
+    "/operations/bookings/{reservationId}/customer-charges": {
+      "post": {
+        "summary": "Admin explicitly bills an additional native reservation fee, optionally linked to an approved driver expense",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "amount"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 191
+                  },
+                  "amount": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Charge before tax in booking currency; the server selects the rate and returns tax and totalAmount."
+                  },
+                  "expenseId": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "reservationDetailsId": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Original leg whose saved tax rate applies; required when original legs have different countries/rates."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created zero-tax fee; balance is exposed by existing booking and payment-breakdown reads"
+          },
+          "200": {
+            "description": "Same durable idempotency reference reused"
+          },
+          "403": {
+            "description": "Admin role required"
+          },
+          "409": {
+            "description": "Cancelled booking, rejected/unreviewed expense, previously billed expense, or key conflict"
+          }
+        }
+      }
+    }
+  }
+}

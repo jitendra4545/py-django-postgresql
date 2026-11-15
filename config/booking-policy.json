@@ -1,7 +1,7 @@
 {
-  "version": "2026-11-12.1",
-  "taxPolicy": "BASE_FEE_ONLY",
-  "taxFormula": "max(0, baseRate - discount) * rate / 100; fee-only extra services: zero tax",
+  "version": "2026-11-14.2",
+  "taxPolicy": "OVERALL_EXCLUDING_INSURANCE",
+  "taxFormula": "max(0, baseRate + options + additionalFees + additionalCharges - discount) * rate / 100; insurance excluded",
   "taxRounding": {
     "CHF": 0.05,
     "other": 0.01

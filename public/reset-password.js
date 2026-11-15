@@ -7,10 +7,29 @@ const successPanel = document.getElementById('success-panel');
 const token = new URLSearchParams(window.location.search).get('token')?.trim();
 
 if (token) {
-  window.history.replaceState({}, document.title, window.location.pathname);
+  disableForm();
+  verifyResetToken();
 } else {
   showError('This password reset link is missing its token. Request a new reset email.');
   disableForm();
+}
+
+async function verifyResetToken() {
+  try {
+    const response = await fetch('/api/v1/auth/password/verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    if (!response.ok) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      showError('This password reset link is invalid or expired. Request a new reset email.');
+      return;
+    }
+    window.history.replaceState({}, document.title, window.location.pathname);
+    for (const element of form.elements) element.disabled = false;
+  } catch {
+    showError('Could not verify the reset link. Reload this page to try again.');
+  }
 }
 
 for (const button of document.querySelectorAll('.show-password')) {

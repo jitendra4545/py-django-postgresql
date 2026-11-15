@@ -42,7 +42,7 @@ const schema = z.object({
   MAIL_FROM_ADDRESS: z.union([z.literal(''), z.string().email()]).default(''),
   MAIL_FROM_NAME: z.string().default('Drive Luxury'),
   MAIL_REPLY_TO: z.union([z.literal(''), z.string().email()]).default(''),
-  PASSWORD_RESET_URL: z.string().min(1).default('http://localhost:5173/reset-password'),
+  PASSWORD_RESET_URL: z.string().min(1).default('/reset-password'),
   INVITATION_ACCEPT_URL: z.string().min(1).default('driveluxury://invitation'),
   PAYMENT_PROVIDER: z.enum(['mock', 'stripe']).default('mock'),
   STRIPE_SECRET_KEY: z.string().default(''),

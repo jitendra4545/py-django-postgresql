@@ -5,6 +5,8 @@ import { nativeCurrencySql, nativeServiceCodeSql } from './legacy-reservation-ad
 import { draftFingerprint } from './booking-service.js';
 import { assertCurrentQuoteTaxPolicy } from './quote-tax-policy.js';
 import { loadBookingView } from './booking-view.js';
+import { calculateBookingTotals } from './booking-totals.js';
+import { allocateBookingPayments } from './payment-allocation.js';
 
 const n=value=>new Decimal(value??0).toDecimalPlaces(2,Decimal.ROUND_HALF_UP).toNumber();
 const json=value=>typeof value==='string'?JSON.parse(value):value;
@@ -25,11 +27,11 @@ export function describePricingSection({serviceCode,sequenceNo=1,detailId=null,u
   const delta=n(new Decimal(total).minus(beforeRounding));
   const roundingAdjustment=Math.abs(delta)<=.5?delta:0;
   const priceAdjustment=Math.abs(delta)>.5?delta:0;
-  const taxableBase=n(Decimal.max(0,new Decimal(lines.baseRate??0).minus(discount)));
+  const taxableBase=n(Decimal.max(0,new Decimal(netCost).minus(lines.insuranceCost??0).minus(discount)));
   const validRate=taxRate!=null&&Number.isFinite(Number(taxRate))&&Number(taxRate)>=0&&(!recorded||(Number(taxRate)<=27&&new Decimal(taxRate).toDecimalPlaces(1).equals(taxRate)));
-  const rawTax=validRate?new Decimal(taxableBase).times(taxRate).div(100):null;
-  const expectedTax=rawTax?(currency==='CHF'?rawTax.div(.05).toDecimalPlaces(0,Decimal.ROUND_HALF_UP).times(.05):rawTax).toDecimalPlaces(2).toNumber():null;
-  const baseOnly=!recorded||(expectedTax!==null&&Math.abs(expectedTax-tax)<.005);
+  const expectedTax=validRate?calculateBookingTotals(lines.baseRate??0,optionsTotal,lines.insuranceCost??0,taxRate,
+    {additionalFees:lines.oneWayCharge??0,additionalCharges:lines.chauffeurExtraCost??0,discount,currency}).totalTax:null;
+  const currentPolicy=!recorded||(expectedTax!==null&&Math.abs(expectedTax-tax)<.005);
   const rateLabel={HOUR:'Hourly rate',DAY:'Daily rate',TRIP:'Transfer fare',CHARGE:'Additional expense'}[unit];
   const quantityLabel=unit==='HOUR'?`${quantity} ${quantity===1?'hour':'hours'}`:unit==='DAY'?`${quantity} ${quantity===1?'day':'days'}`:unit==='CHARGE'?'1 charge':'1 trip';
   const rows=[
@@ -39,7 +41,7 @@ export function describePricingSection({serviceCode,sequenceNo=1,detailId=null,u
     {key:'chauffeurExtraCost',label:'Additional distance charge',amount:n(lines.chauffeurExtraCost)},
     {key:'insuranceCost',label:'Insurance',amount:n(lines.insuranceCost)},
     {key:'discount',label:'Discount',amount:-n(discount)},
-    {key:'tax',label:validRate&&baseOnly?`Tax (${Number(taxRate)}%)`:'Tax',amount:tax},
+    {key:'tax',label:validRate&&currentPolicy?`Tax (${Number(taxRate)}%)`:'Tax',amount:tax},
     {key:'roundingAdjustment',label:'Rounding adjustment',amount:roundingAdjustment},
     {key:'priceAdjustment',label:'Price adjustment recorded by operations',amount:priceAdjustment},
   ];
@@ -49,8 +51,8 @@ export function describePricingSection({serviceCode,sequenceNo=1,detailId=null,u
     distanceKm:distanceKm==null?null:Number(distanceKm),options:options.map(item=>({...item,title:plain(item.title),
       billingUnit:Number(item.basedOn)===1?(serviceCode==='CHAUFFEUR'?'HOUR':'DAY'):'BOOKING',
       billingUnits:Number(item.basedOn)===1?quantity:1})),rows,
-    tax:{ratePercent:validRate?Number(taxRate):null,taxableBase:baseOnly?taxableBase:null,amount:tax,basis:baseOnly?'BASE_FEE_ONLY':'RECORDED',
-      note:baseOnly?null:'Tax is shown as recorded by operations.'},
+    tax:{ratePercent:validRate?Number(taxRate):null,taxableBase:currentPolicy?taxableBase:null,amount:tax,basis:currentPolicy?'OVERALL_EXCLUDING_INSURANCE':'RECORDED',
+      note:currentPolicy?'Insurance is excluded from tax.':'Tax is shown as recorded by operations.'},
     totals:{baseFee:n(lines.baseRate),options:optionsTotal,oneWayCharge:n(lines.oneWayCharge),chauffeurExtraCost:n(lines.chauffeurExtraCost),
       insuranceCost:n(lines.insuranceCost),discount:n(discount),netCost,tax,roundingAdjustment,priceAdjustment,total}};
 }
@@ -100,7 +102,8 @@ export async function loadReservationPaymentBreakdown(reservationId){
   const receipts=await query(`SELECT payment_amount FROM reservation_payments WHERE reservation_id=? AND status=1 AND deleted_at IS NULL
     AND (custom_invoices IS NULL OR custom_invoices=0)`,[reservationId]);
   const total=n(sections.reduce((v,s)=>v.plus(s.totals.total),new Decimal(0))),paid=sum(receipts,'payment_amount');
+  const allocation=allocateBookingPayments(sections,paid);
   return {scope:'RESERVATION',reservationId:Number(reservationId),quoteId:null,serviceCode:native.serviceCode,currency:native.currency,
     validUntil:null,quoteIsValid:null,sections,summary:{total,paid,amountDue:n(Decimal.max(0,new Decimal(total).minus(paid)))},
-    payment:{paymentId:booking.paymentId,paymentState:booking.paymentState,canPay:booking.canRetryPayment}};
+    payment:{paymentId:booking.paymentId,paymentState:booking.paymentState,canPay:booking.canRetryPayment},allocation};
 }

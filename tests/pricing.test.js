@@ -31,10 +31,10 @@ describe('pricing arithmetic', () => {
       taxes: [{ id: 1, title: 'VAT', amount: 10 }],
     });
     expect(result.baseRate).toBe(200);
-    expect(result.taxableOptions).toBe(0);
-    expect(result.nonTaxableOptions).toBe(45);
-    expect(result.totalTax).toBe(20);
-    expect(result.total).toBe(265);
+    expect(result.taxableOptions).toBe(45);
+    expect(result.nonTaxableOptions).toBe(0);
+    expect(result.totalTax).toBe(24.5);
+    expect(result.total).toBe(270);
   });
 
   it('preserves EUR VAT cents while rounding the base and payable amount', () => {

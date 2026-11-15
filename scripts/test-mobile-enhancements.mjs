@@ -94,13 +94,13 @@ try{
   const draft=await row('app_booking_drafts',{created_by_user_id:accounts.client.userId,customer_id:accounts.client.profileId,service_code:serviceCode,status:'QUOTED',details:'{}',revision:1,expires_at:'2027-12-31 00:00:00'});
   const stored=await one('SELECT * FROM app_booking_drafts WHERE id=?',[draft]);
   const lines=computeQuoteBreakdown({serviceCode,rateAmount:base,rateIsTotal:true,currency:'CHF',durationDays:1,options:[],optionSelections:[],taxes:[{id:1,title:'VAT',amount:8.1}],oneWayCharge:collection});
-  const quote={currency:'CHF',total:lines.total,__native:{taxPolicy:'BASE_FEE_ONLY_V1'},legs:[{billableHours:unitCount,billableUnits:unitCount,durationDays:1,isPickupAndCollection:collection>0,lines}]};
+  const quote={currency:'CHF',total:lines.total,__native:{taxPolicy:'OVERALL_EXCLUDING_INSURANCE_V1'},legs:[{billableHours:unitCount,billableUnits:unitCount,durationDays:1,isPickupAndCollection:collection>0,lines}]};
   const snapshot=await row('app_quote_snapshots',{draft_id:draft,draft_revision:1,request_hash:draftFingerprint(stored),currency:'CHF',total_amount:lines.total,quote_data:JSON.stringify(quote),valid_until:'2027-12-31 00:00:00'});
   await query('UPDATE app_booking_drafts SET quote_snapshot_id=? WHERE id=?',[snapshot,draft]);
   const breakdown=await api('get',`/bookings/drafts/${draft}/payment-breakdown`);
   check(breakdown.sections[0].rate.unit==={CHAUFFEUR:'HOUR',CAR_RENTAL:'DAY',TRANSFER:'TRIP'}[serviceCode]&&breakdown.summary.total===lines.total,'draft cost information follows '+serviceCode+' calculation');
   if(serviceCode==='CHAUFFEUR')check(breakdown.sections[0].rate.unitAmount===120&&breakdown.sections[0].totals.tax===77.75&&breakdown.summary.total===1038,'chauffeur screenshot amounts reconcile exactly');
-  if(serviceCode==='CAR_RENTAL')check(breakdown.summary.total===2011&&breakdown.sections[0].tax.amount===38.05,'rental collection remains separate from taxable base');
+  if(serviceCode==='CAR_RENTAL')check(breakdown.summary.total===2133&&breakdown.sections[0].tax.amount===159.8,'rental collection is included in taxable charges');
   await api('get',`/bookings/drafts/${draft}/payment-breakdown`,undefined,403,'agent');
  }
  const rental=await row('vehicle_classes',{title:'Rental example',rental_type:2,status:1,half_insurance_amount:0,half_insurance_text_en:'Included half coverage',full_insurance_amount:35,full_insurance_text_en:'Full coverage'});

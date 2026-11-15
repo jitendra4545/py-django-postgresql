@@ -1,6 +1,6 @@
 import { AppError } from '../common/errors.js';
 
-export const QUOTE_TAX_POLICY = 'BASE_FEE_ONLY_V1';
+export const QUOTE_TAX_POLICY = 'OVERALL_EXCLUDING_INSURANCE_V1';
 
 // Persisted inside existing quote_data JSON and omitted from public responses.
 // An unexpired quote from before the correction must be recalculated at checkout.

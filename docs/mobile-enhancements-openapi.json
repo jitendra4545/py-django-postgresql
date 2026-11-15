@@ -489,6 +489,16 @@
             }
           },
           {
+            "name": "vehicleId",
+            "in": "query",
+            "required": false,
+            "description": "Physical vehicle whose insurance terms are used for the booking",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
             "name": "serviceCode",
             "in": "query",
             "required": true,
@@ -655,7 +665,7 @@
                               "basis": {
                                 "type": "string",
                                 "enum": [
-                                  "BASE_FEE_ONLY",
+                                  "OVERALL_EXCLUDING_INSURANCE",
                                   "RECORDED"
                                 ]
                               },
@@ -928,7 +938,7 @@
                               "basis": {
                                 "type": "string",
                                 "enum": [
-                                  "BASE_FEE_ONLY",
+                                  "OVERALL_EXCLUDING_INSURANCE",
                                   "RECORDED"
                                 ]
                               },

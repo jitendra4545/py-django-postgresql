@@ -2,6 +2,8 @@ import { query } from '../db/pool.js';
 import { AppError } from '../common/errors.js';
 import { computeQuoteBreakdown } from './pricing-core.js';
 import { getVerifiedRouteKm } from './google-maps.js';
+import { resolveInsurance } from './insurance-policy.js';
+import { vehicleInsuranceSource } from './vehicle-insurance-source.js';
 import {
   LEGACY_SERVICE_TYPES,
   amountForDuration,
@@ -183,29 +185,10 @@ export const calculateQuote = async ({
   if (options.length !== selectedIds.length) {
     throw new AppError(422, 'OPTION_UNAVAILABLE', 'An extra is not offered for this vehicle class');
   }
-  // In the website, included half insurance is checked by default.
-  // Never assume an undefined or NULL legacy insurance price is 'included':
-  // require a zero amount AND a configured coverage description.
-  const halfInsuranceIncluded =
-    serviceCode === 'CAR_RENTAL' &&
-    klass.half_insurance_amount != null &&
-    Number(klass.half_insurance_amount) === 0 &&
-    [klass.half_insurance_text_en, klass.half_insurance_text_de, klass.half_insurance_text_fr].some(
-      (text) => typeof text === 'string' && text.trim().length > 0,
-    );
-  const resolvedInsuranceType = insuranceType ?? (halfInsuranceIncluded ? 'HALF' : 'NONE');
-  if (
-    !['NONE', 'HALF', 'FULL'].includes(resolvedInsuranceType) ||
-    (resolvedInsuranceType !== 'NONE' && serviceCode !== 'CAR_RENTAL')
-  ) {
-    throw new AppError(422, 'INSURANCE_UNAVAILABLE', 'This insurance choice is not offered');
-  }
-  const insuranceUnitAmount =
-    resolvedInsuranceType === 'HALF'
-      ? Number(klass.half_insurance_amount ?? 0)
-      : resolvedInsuranceType === 'FULL'
-        ? Number(klass.full_insurance_amount ?? 0)
-        : 0;
+  const insuranceSource=serviceCode==='CAR_RENTAL'?await vehicleInsuranceSource(fetchOne,klass,vehicleId):klass;
+  const insurance = resolveInsurance(insuranceSource, serviceCode, insuranceType);
+  const resolvedInsuranceType = insurance.type;
+  const insuranceUnitAmount = insurance.unitAmount;
   // Full insurance is displayed by the legacy website as CHF X/day.
   const insuranceCost = serviceCode === 'CAR_RENTAL' ? insuranceUnitAmount * billedDays : 0;
   const km = distanceKm == null ? null : Number(distanceKm);
@@ -224,14 +207,7 @@ export const calculateQuote = async ({
     serviceCode === 'CHAUFFEUR'
       ? Math.max(km - freeKm, 0) * Number(klass.car_with_driver_extra_cost_per_km || 0)
       : 0;
-  const insuranceText =
-    resolvedInsuranceType === 'NONE'
-      ? null
-      : {
-          en: klass[`${resolvedInsuranceType.toLowerCase()}_insurance_text_en`] ?? null,
-          de: klass[`${resolvedInsuranceType.toLowerCase()}_insurance_text_de`] ?? null,
-          fr: klass[`${resolvedInsuranceType.toLowerCase()}_insurance_text_fr`] ?? null,
-        };
+  const insuranceText = insurance.text;
   if (serviceCode === 'CAR_RENTAL' && Number(klass.one_way_drop_off_charge) > 0 && km === null) {
     throw new AppError(
       422,
@@ -345,7 +321,7 @@ export const calculateQuote = async ({
     distanceKm: km,
     insuranceType: resolvedInsuranceType,
     insuranceText,
-    insuranceIncluded: halfInsuranceIncluded && resolvedInsuranceType === 'HALF',
+    insuranceIncluded: insurance.included,
     insuranceUnitAmount,
     insuranceBillingDays: serviceCode === 'CAR_RENTAL' ? billedDays : 0,
     isPickupAndCollection,
