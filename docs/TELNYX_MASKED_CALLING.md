@@ -10,16 +10,16 @@
 - Outbound dial request uses `link_to` and `bridge_on_answer: true` and explicitly sets `from` to the Telnyx-owned DID. **Do not use `bridge_intent: true` without reviewing Telnyx's caller-ID behavior**: it can replace the outbound From field with the inbound caller's private number.
 - Duplicate Telnyx webhooks are ignored via the new event table. The route cannot silently switch recipients during another active call from the same user.
 - Direct chauffeur phone is no longer part of the client tracking response.
-- All preexisting Expo notification/login, Stripe, booking, and routing files are preserved except the listed mask-call patches.
+- Existing booking and payment routes retain their published response shapes.
 
-## Client's current Telnyx trial limitation
+## Requirements for a live masked call
 
-The client provided a v2 API key **via a one-time link**, and one verified Bahrain number. A verified test destination is NOT an owned Telnyx inbound number. This package does not include or fetch the API key. A live two-party masked call needs ALL of:
+A live two-party masked call needs all of:
 
 1. Telnyx Voice API / Call Control **Connection ID** with an outbound voice profile authorized for target destinations.
 2. A **Telnyx-owned, voice-enabled DID** assigned to that connection and configured for inbound Call Control.
 3. Telnyx **webhook signature verification public key** (not the private API key).
-4. Telnyx account approval/upgrade for all countries/numbers needed in a two-party call. The current trial may allow only one verified outbound destination.
+4. Telnyx account authorization for the required destination countries.
 5. The calling user and recipient each have different valid E.164 phone numbers in Drive Luxury database. The calling user must actually dial from their registered number.
 
 Do **not** place a one-time link, raw API key, private caller numbers, or the existing local `.env` inside the ZIP, frontend app, version control, or a ticket.
@@ -32,16 +32,21 @@ MASKED_CALL_TTL_SECONDS=600
 TELNYX_API_KEY=
 TELNYX_CONNECTION_ID=
 TELNYX_MASKED_NUMBER=
+TELNYX_FROM_NUMBER=
+TELNYX_MESSAGING_PROFILE_ID=
+TELNYX_SMS_SENDER=DriveLuxury
 TELNYX_PUBLIC_KEY=
 TELNYX_ALLOWED_DESTINATIONS=+973XXXXXXXX
 SUPPORT_PHONE=
 ```
 
-Set `MASKED_CALL_PROVIDER=telnyx` only once all required config and SQL tables exist, then put the **private** Telnyx API key into the hosting provider's secret environment configuration. `TELNYX_ALLOWED_DESTINATIONS` is an **additional backend restriction** for the trial; it does not bypass Telnyx carrier/trial restrictions. Keep disabled in production until a genuine call is verified.
+Set `MASKED_CALL_PROVIDER=telnyx` once the required config and SQL tables exist. `TELNYX_FROM_NUMBER` is the owned voice caller ID; the older `TELNYX_MASKED_NUMBER` remains a fallback. The voice number is not used for SMS. Set the messaging profile and `TELNYX_SMS_SENDER=DriveLuxury` for the separate SMS test. Never commit the API key or production public key to this repository. The public webhook path is `/communication/telnyx/webhook` (also available at `/api/v1/communication/telnyx/webhook`); a valid signed POST returns 200, while an unsigned request returns 401 by design. Run `node scripts/send-telnyx-test-sms.mjs +<recipient> --send` only after the production env is configured. The sender shown to the recipient depends on destination country and carrier rules.
 
 Configure the Voice API webhook in Telnyx Mission Control:
 
-`https://api.drive-luxury.com/api/v1/communication/telnyx/webhook`
+`https://api.drive-luxury.com/communication/telnyx/webhook`
+
+Remove a previous sandbox API key from the production environment when setting the new key. Leave `TELNYX_ALLOWED_DESTINATIONS` empty for authorized production destinations unless an explicit test allowlist is wanted. The app must use a confirmed reservation and registered caller/recipient phone numbers for a live call.
 
 Ensure the app proxy forwards HTTP POST intact and that TLS works. Only Telnyx should POST to this public endpoint. It uses the `telnyx-signature-ed25519` and `telnyx-timestamp` headers, verifies over the raw body, and rejects replay timestamps > 5 minutes away. Mobile apps do NOT send bearer tokens to the webhook.
 

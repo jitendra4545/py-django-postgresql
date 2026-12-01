@@ -1,0 +1,24 @@
+# Release v7 update — implementation and limits
+
+## Implemented
+
+- Datatrans JSON API v1 hosted payment initialization, signed webhook verification, server-side status reconciliation, native `reservation_payments` settlement, expiry/retry safeguards and credit requests. Existing payment URLs and methods stay the same. Stripe SDK/runtime configuration and obsolete active Stripe test scripts removed; historical `provider='stripe'` rows remain untouched and read-only.
+- Transfer class pricing no longer inserts a synthetic zero for per-kilometre rate band 10. Only positive relevant Transfer rates enter the indicative minimum. If only a distance-dependent per-km rate exists and the class request has no destination/distance, `startingPrice` is `null`, not a fabricated fare. Exact trip checkout still uses the existing route-aware `pricing.js` engine.
+- All three service searches and booking allocation require the latest `vehicle_dimensions.seating_capacity` to be a positive numeric integer and at least the requested passenger count. Class capacity is derived from eligible vehicles in the same service/country/date window. Invalid and missing dimensions fail allocation. Existing luggage check remains.
+- Existing native booking, status, assignment, finance and invoice adapters retained. No website code changed.
+
+## Changed source and tests
+
+`src/services/payment-provider.js`, `datatrans-settlement.js` (new), `native-balance-intent.js`, `payment-holds.js`, `payment-core.js`, `booking-payment-policy.js`, `native-balance-payment.js`, `vehicle-availability.js`, `vehicle-capacity.js`, `rental-catalog.js`; `src/modules/bookings.js`, `payments.js`, `operations.js`, `catalog.js`; `src/config/env.js`, `src/app.js`, `src/server.js`, `config/booking-policy.json`, `.env.example`, `package.json`, `package-lock.json`, `docs/openapi.json`, `db/client-api-contract.json`, `scripts/check-client-api-contract.mjs`; tests `payments.test.js`, `balance-provider-repricing.test.js`, `vehicle-availability.test.js`, `chauffeur-five-hour-quote.test.js`, `datatrans-settlement.test.js` (new), `catalog-transfer-capacity.test.js` (new); `scripts/selftest-payment-options.mjs`. Obsolete scripts `check-stripe-connection.js`, `test-stripe-network.js`, `test-stripe-webhook-signature.mjs`, `selftest-payment-http.mjs` and `src/services/stripe-network.js` removed. This file and the companion guide/matrix/deployment report are new.
+
+## Verification and readiness
+
+Local `npm run build` passed: 166/166 Vitest tests across 26 files, 0 failed; syntax check of 160 JavaScript files, 111 OpenAPI operations, ESLint and original route-declaration gate passed. `npm run payment-options:selftest` passed 12/12 additional assertions (178 passing assertions total across these suites). Four database-only scripts (`test:client-db`, `test:rental-catalog`, `test:shared-policy`, `test:booking-finance`) were attempted but stopped by their disposable-database prerequisite; no database test cases ran. The schema dump contains table definitions only. No client database credentials, Datatrans merchant credentials, signed live callbacks, PHP templates, or mobile frontend source were supplied. Accordingly, portal display, webhook/refund behavior against a real sandbox merchant, shared concurrency, and frontend return links remain **unverified**. Deploy first to staging and complete the acceptance cases in `DATABASE_AND_DEPLOYMENT.md`. This package is **not certified for direct production switch**.
+
+## Safety and functional limits
+
+- A failed or ambiguous Datatrans initialization with no saved transaction ID cannot be retried automatically; look up its merchant `refno` before another attempt. A verified initialized transaction may be reused while its URL is valid; after 35 minutes and an independent status check, a new reference can be created. Unknown outcomes preserve the hold for operations review.
+- Webhook events are stored without card payloads in the existing event table. The provider signature and independent status GET are both necessary; duplicate status processing cannot add a second native payment.
+- A verified gateway settlement arriving after a website payment/cost edit is flagged for reconciliation without adding an automatic duplicate native payment. Operations must compare gateway, native ledger, and booking status.
+- The current native payment model has one `refund_reference` per original app payment. Multiple partial credits against that single payment require a separate audited extension. The Node path does not create the Laravel refund voucher or credit note.
+- The existing website's own vehicle/driver allocation paths and app-only request queues require website/operations work identified in the compatibility matrix. Website edits appear in API GET data when the app refreshes, but do not publish mobile socket/push messages.

@@ -8,4 +8,4 @@ for(const [file,expected]of Object.entries(snapshot.routes)){
 }
 const hash=crypto.createHash('sha256').update(await fs.readFile(new URL('../docs/openapi.json',import.meta.url))).digest('hex');
 if(hash!==snapshot.openapi_sha256)throw Error('Existing OpenAPI contract was changed');
-console.log('Client contract gate passed: original route declarations and OpenAPI schema retained');
+console.log('Client contract gate passed: original route declarations retained; authorized payment descriptions updated');

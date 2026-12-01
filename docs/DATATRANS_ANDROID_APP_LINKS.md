@@ -1,0 +1,11 @@
+# Datatrans Android App Links deployment
+
+The client app uses the HTTPS return URL `https://api.drive-luxury.com/datatrans/callback` after bank verification. This backend serves the association document at `GET /.well-known/assetlinks.json` and a public browser fallback at `GET /datatrans/callback`. The latter does not verify or confirm payment; the signed webhook and authenticated payment-status polling verify the transaction with Datatrans.
+
+1. Deploy this backend to the service behind `api.drive-luxury.com`. Configure the reverse proxy to forward `/.well-known/assetlinks.json` and `/datatrans/callback` to Express at the origin root, without an API prefix, authentication, cache substitution, or redirects. A CDN or frontend server that handles those paths first must serve the same asset file and callback instead.
+2. Set `DATATRANS_RETURN_URL=https://api.drive-luxury.com/datatrans/callback` in the deployed backend environment, then restart the service. The payment provider uses this value for success, cancellation, and error returns.
+3. The Android client must claim the HTTPS host `api.drive-luxury.com` and the path `/datatrans/callback` in an exported VIEW intent filter with `android:autoVerify="true"`, DEFAULT and BROWSABLE categories. The app must fetch payment state from the authenticated backend after returning. A return URL by itself is not proof of payment.
+4. Before publishing the Play build, add the **Google Play App Signing** SHA-256 fingerprint as a second string in the existing `sha256_cert_fingerprints` array in `public/.well-known/assetlinks.json`. The development fingerprint alone will not verify a Play-signed build.
+5. After deployment, check `curl -i https://api.drive-luxury.com/.well-known/assetlinks.json` for a direct HTTP 200 and `Content-Type: application/json`, then use `adb shell pm verify-app-links --re-verify com.driveluxury.client` and `adb shell pm get-app-links com.driveluxury.client` on a device with the matching signed build.
+
+No database migration is needed for App Links or the return callback. Existing single-reservation Datatrans payments use the existing `app_payment_transactions`, `app_payment_webhook_events`, `reservation_payments`, and `reservations` tables. A future mixed-service shared order with one charge needs separate order and allocation persistence, which is outside this change.

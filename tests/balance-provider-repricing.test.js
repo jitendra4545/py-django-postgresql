@@ -1,23 +1,27 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
-const gateway=vi.hoisted(()=>({retrieve:vi.fn(),cancel:vi.fn(),create:vi.fn()}));
-vi.mock('../src/config/env.js',()=>({env:{PAYMENT_PROVIDER:'stripe',STRIPE_SECRET_KEY:'test',STRIPE_PUBLISHABLE_KEY:'pk_test',STRIPE_TIMEOUT_MS:1000,STRIPE_MAX_NETWORK_RETRIES:0}}));
-vi.mock('stripe',()=>({default:class{paymentIntents=gateway;}}));
+vi.mock('../src/config/env.js',()=>({env:{PAYMENT_PROVIDER:'datatrans',DATATRANS_ENVIRONMENT:'sandbox',
+  DATATRANS_MERCHANT_ID:'12345',DATATRANS_API_PASSWORD:'test',DATATRANS_SIGN_KEY:'aa'.repeat(32),
+  DATATRANS_RETURN_URL:'https://example.test/payment-return'}}));
 import {cancelAbandonedPayment,createPaymentIntent} from '../src/services/payment-provider.js';
 import {updatedProviderPayload} from '../src/services/booking-payment-policy.js';
-describe('safe balance intent replacement',()=>{
- beforeEach(()=>vi.clearAllMocks());
- it.each(['succeeded','processing','requires_capture'])('never replaces a %s intent',async status=>{
-  gateway.retrieve.mockResolvedValue({status});expect(await cancelAbandonedPayment('stripe','pi_old')).toBe(false);expect(gateway.cancel).not.toHaveBeenCalled();
+const reply=(body,status=200)=>({ok:status<400,status,json:async()=>body});
+describe('Datatrans attempt safety',()=>{
+ beforeEach(()=>{vi.restoreAllMocks();});
+ it.each(['initialized','authorized','settled','transmitted'])('does not release a %s transaction',async status=>{
+   vi.stubGlobal('fetch',vi.fn().mockResolvedValue(reply({transactionId:'123',status})));
+   expect(await cancelAbandonedPayment('datatrans','123')).toBe(false);
  });
- it('requires confirmed gateway cancellation before replacing a stale payable amount',async()=>{
-  gateway.retrieve.mockResolvedValue({status:'requires_action'});gateway.cancel.mockResolvedValue({status:'canceled'});
-  expect(await cancelAbandonedPayment('stripe','pi_old')).toBe(true);expect(gateway.cancel).toHaveBeenCalledWith('pi_old');
+ it.each(['failed','canceled'])('releases only definite %s transactions',async status=>{
+   vi.stubGlobal('fetch',vi.fn().mockResolvedValue(reply({transactionId:'123',status})));
+   expect(await cancelAbandonedPayment('datatrans','123')).toBe(true);
  });
- it('uses a distinct durable idempotency key for the replacement attempt',async()=>{
-  gateway.create.mockResolvedValue({id:'pi_new',status:'requires_payment_method',client_secret:'secret'});
-  await createPaymentIntent({paymentId:7,reservationId:9,amount:150,currency:'CHF',attemptKey:'revision-2'});
-  expect(gateway.create).toHaveBeenCalledWith(expect.objectContaining({amount:15000,currency:'chf'}),{idempotencyKey:'drive-luxury-payment-7-revision-2'});
-  const retained=JSON.parse(updatedProviderPayload(JSON.stringify({providerAttemptKey:'revision-2',retiredProviderReferences:['pi_old']}),{status:'requires_action'}));
-  expect(retained).toMatchObject({providerAttemptKey:'revision-2',retiredProviderReferences:['pi_old']});
+ it('uses a distinct reference for a new attempt and auto-settles',async()=>{
+   const fetcher=vi.fn().mockResolvedValue(reply({transactionId:'261112132251536615'},201));
+   vi.stubGlobal('fetch',fetcher);
+   const result=await createPaymentIntent({paymentId:7,reservationId:9,amount:150,currency:'CHF',attemptKey:'revision-2'});
+   expect(result.paymentUrl).toBe('https://pay.sandbox.datatrans.com/v1/start/261112132251536615');
+   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({amount:15000,currency:'CHF',refno:'DL-7-revision-2',autoSettle:true});
+   expect(JSON.parse(updatedProviderPayload(JSON.stringify({providerAttemptKey:'revision-2',retiredProviderReferences:['old']}),result.raw)))
+     .toMatchObject({providerAttemptKey:'revision-2',retiredProviderReferences:['old']});
  });
 });

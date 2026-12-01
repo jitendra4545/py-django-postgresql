@@ -10,15 +10,15 @@ const old = '2026-01-01T00:00:00Z';
 const recent = new Date(Date.now() - 60_000).toISOString();
 const original = { lifecycleStatus: 'PAYMENT_PENDING', legacyStatus: 0, paymentStatus: 'CREATED', quoteIsValid: 1, createdAt: recent, providerReference: null };
 
-test('Pay Later defers Stripe and remains eligible beyond quote expiry', () => {
+test('Pay Later defers gateway setup and remains eligible beyond quote expiry', () => {
   assert.equal(canRetryPayment({ ...original, lifecycleStatus: 'PAYMENT_DUE', paymentStatus: 'DEFERRED', createdAt: old, quoteIsValid: 0 }), true);
 });
 
-test('existing failed payment with a Stripe reference remains retryable', () => {
-  assert.equal(canRetryPayment({ ...original, lifecycleStatus: 'PAYMENT_FAILED', paymentStatus: 'FAILED', createdAt: old, providerReference: 'pi_known', quoteIsValid: 0 }), true);
+test('existing failed payment with a provider reference remains retryable', () => {
+  assert.equal(canRetryPayment({ ...original, lifecycleStatus: 'PAYMENT_FAILED', paymentStatus: 'FAILED', createdAt: old, providerReference: '261112132251536615', quoteIsValid: 0 }), true);
 });
 
-test('do not recreate a potentially charged 24h-old intent with no reference', () => {
+test('do not recreate a potentially charged unknown transaction with no reference', () => {
   assert.equal(canRetryPayment({ ...original, lifecycleStatus: 'PAYMENT_FAILED', paymentStatus: 'FAILED', createdAt: old, quoteIsValid: 0 }), false);
 });
 
@@ -35,9 +35,9 @@ test('never offer retry to paid, processing or cancelled payments', () => {
 });
 
 test('checkout option persists through provider/webhook payload updates', () => {
-  const payload = updatedProviderPayload(JSON.stringify({ checkoutPaymentOption: 'PAY_LATER' }), { object: 'payment_intent', id: 'pi_x' });
+  const payload = updatedProviderPayload(JSON.stringify({ checkoutPaymentOption: 'PAY_LATER' }), { status: 'initialized', transactionId: '261112132251536615' });
   assert.equal(checkoutPaymentOption(payload), 'PAY_LATER');
-  assert.equal(JSON.parse(payload).id, 'pi_x');
+  assert.equal(JSON.parse(payload).transactionId, '261112132251536615');
   assert.equal(checkoutPaymentOption('{}'), 'PAY_NOW');
 });
 
@@ -68,9 +68,9 @@ test('later approved change is durable beyond the original quote',()=>{
 });
 test('provider metadata refresh retains native balance purpose and attempt clock',()=>{
   const before={purpose:'NATIVE_BALANCE_DUE',nativeTotal:330,nativePaid:300,providerAttemptStartedAt:recent,reconciliationRequired:true};
-  const after=JSON.parse(updatedProviderPayload(before,{id:'pi_known'}));
+  const after=JSON.parse(updatedProviderPayload(before,{id:'261112132251536615'}));
   for(const [key,value] of Object.entries(before))assert.deepEqual(after[key],value);
 });
-test('a first deferred attempt today remains retryable when its booking is old',()=>{
-  assert.equal(paymentAction({payment:{id:8,status:'CREATED',createdAt:old,providerPayload:{providerAttemptStartedAt:recent}},lifecycleStatus:'COMPLETED',legacyStatus:2,quoteIsValid:0}).canRetryPayment,true);
+test('an unknown provider attempt is held for reconciliation',()=>{
+  assert.equal(paymentAction({payment:{id:8,status:'CREATED',createdAt:old,providerPayload:{providerAttemptStartedAt:recent}},lifecycleStatus:'COMPLETED',legacyStatus:2,quoteIsValid:0}).canRetryPayment,false);
 });

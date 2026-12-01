@@ -412,6 +412,14 @@
     "src/app.js": [
       [
         "GET",
+        "/.well-known/assetlinks.json"
+      ],
+      [
+        "GET",
+        "/datatrans/callback"
+      ],
+      [
+        "GET",
         "/health"
       ],
       [
@@ -424,5 +432,5 @@
       ]
     ]
   },
-  "openapi_sha256": "280ad7619475af31646198808240a7958c55b169e86246f5d5c29105cf4dc0ab"
+  "openapi_sha256": "89fe2c18723cf3e6f83e05193e94d1895ca803565df62b57e90ec93a618ff788"
 }

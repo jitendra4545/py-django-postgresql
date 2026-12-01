@@ -30,7 +30,7 @@ server.listen(env.PORT, '0.0.0.0', () => {
   console.log(`Drive Luxury API listening on port ${env.PORT}`);
 });
 
-// Idempotent database checks permit several API replicas. Stripe intents are
+// Idempotent database checks permit several API replicas. Gateway transactions are
 // cancelled before their unpaid vehicle hold is released.
 const assignmentSyncTimer=setInterval(()=>syncClientAssignments().catch(error=>console.error('Admin assignment reconciliation failed',{code:error.code,message:error.message})),5000);
 const sweepTimer = setInterval(() => {

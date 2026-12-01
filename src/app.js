@@ -33,9 +33,16 @@ Object.assign(openapi.paths,JSON.parse(readFileSync(new URL('../docs/mobile-enha
 for(const [path,methods] of Object.entries(JSON.parse(readFileSync(new URL('../docs/booking-finance-openapi.json',import.meta.url),'utf8')).paths))
   openapi.paths[path]={...openapi.paths[path],...methods};
 openapi.components.schemas.BookingDetails.properties.insuranceType={type:'string',enum:['NONE','HALF','FULL','BOTH']};
-openapi.paths['/payments/webhook'].post.parameters=[{name:'Stripe-Signature',in:'header',required:true,schema:{type:'string'}}];
+openapi.components.schemas.BookingDetails.required=openapi.components.schemas.BookingDetails.required.filter(x=>x!=='vehicleClassId');
+openapi.components.schemas.BookingDetails.properties.vehicleClassId.description='Optional default class for all journey legs';
+openapi.components.schemas.BookingLeg.properties.vehicleClassId={type:'integer',description:'Class for this journey; overrides the default'};
+openapi.components.schemas.BookingLeg.properties.vehicleId={type:'integer',description:'Optional available physical vehicle for this journey'};
+openapi.paths['/bookings/drafts/{draftId}/checkout'].post.requestBody.content['application/json'].schema.properties.paymentOption.enum=['PAY_NOW'];
+openapi.paths['/bookings/drafts/{draftId}/checkout'].post.description='One draft may contain several same-service journeys. Checkout creates one reservation with a detail per leg and one PAY_NOW payment for the combined quote. Verified Datatrans settlement confirms it; PAY_LATER is rejected.';
+openapi.paths['/payments/webhook'].post.parameters=[{name:'Datatrans-Signature',in:'header',required:true,schema:{type:'string'}}];
 const publicDirectory = fileURLToPath(new URL('../public', import.meta.url));
 const resetPasswordPage = fileURLToPath(new URL('../public/reset-password.html', import.meta.url));
+const androidAssetLinks = fileURLToPath(new URL('../public/.well-known/assetlinks.json', import.meta.url));
 const app = express();
 
 // DigitalOcean App Platform forwards public requests through one trusted proxy hop. This lets
@@ -43,7 +50,7 @@ const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 // Register before body parsers and routers: captures 401/422/429/500/304 without
-// affecting request bodies, Stripe/Telnyx raw signatures, or normal responses.
+// affecting request bodies, Datatrans/Telnyx raw signatures, or normal responses.
 if (env.API_AUDIT_LOG_ENABLED) {
   app.use(
     createApiAuditMiddleware({
@@ -70,6 +77,17 @@ app.use(
   }),
 );
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+// Android fetches this from the origin root during App Links verification.
+// Keep it public and outside the API prefix; a redirect or authentication breaks verification.
+app.get('/.well-known/assetlinks.json', (_request, response) => {
+  response.type('application/json').sendFile(androidAssetLinks, { dotfiles: 'allow' });
+});
+// The Android app claims this URL. If it opens in a browser, leave payment
+// reconciliation to the signed webhook or authenticated status polling.
+app.get('/datatrans/callback', (_request, response) => {
+  response.set('Cache-Control', 'no-store');
+  response.type('html').send('<!doctype html><html lang="en"><meta charset="utf-8"><title>Drive Luxury payment</title><p>Return to the Drive Luxury app to check your payment status.</p></html>');
+});
 morgan.token('url',request=>{const value=request.originalUrl||request.url;
   return value.split('?')[0]==='/reset-password'?'/reset-password':value;});
 app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev'));
@@ -102,6 +120,7 @@ app.use(`${env.API_PREFIX}/client`, clientRouter);
 app.use(`${env.API_PREFIX}/agent`, agentRouter);
 app.use(`${env.API_PREFIX}/chauffeur`, chauffeurRouter);
 app.use(`${env.API_PREFIX}/communication/telnyx`, telnyxWebhookRouter);
+app.use('/communication/telnyx', telnyxWebhookRouter);
 app.use(`${env.API_PREFIX}/communication`, communicationRouter);
 app.use(`${env.API_PREFIX}/payments`, paymentRouter);
 app.use(`${env.API_PREFIX}/operations`, operationsRouter);

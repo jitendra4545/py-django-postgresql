@@ -23,6 +23,7 @@ import {
   notifyUserBestEffort as notifyUser,
 } from '../services/notifications.js';
 import { createRefund } from '../services/payment-provider.js';
+import { reconcileDatatransTransaction } from '../services/datatrans-settlement.js';
 import { hashPassword } from '../services/passwords.js';
 import { randomToken, tokenHash } from '../services/tokens.js';
 import { listAvailableVehicles } from '../services/operational-vehicle-availability.js';
@@ -706,12 +707,14 @@ router.post(
             ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
           [item.reservation_id],
         );
-        if (payments[0] && credit > 0) {
+        if (payments[0] && credit > 0 && !payments[0].refund_reference) {
           paymentAdjustment = {
             type: 'REFUND',
             paymentId: payments[0].id,
             providerReference: payments[0].provider_reference,
             amount: Math.min(credit, Number(payments[0].amount)),
+            currency: payments[0].currency,
+            provider: payments[0].provider,
           };
         }
       }
@@ -756,15 +759,22 @@ router.post(
       result.paymentAdjustment = { ...result.paymentAdjustment, ...intent };
     }
     if (result.paymentAdjustment?.type === 'REFUND') {
+      if(result.paymentAdjustment.provider!==env.PAYMENT_PROVIDER)
+        throw new AppError(409,'PAYMENT_PROVIDER_MISMATCH','Historical provider refund requires operations review');
       const refund = await createRefund({
         paymentIntentId: result.paymentAdjustment.providerReference,
         paymentId: result.paymentAdjustment.paymentId,
         amount: result.paymentAdjustment.amount,
+        currency: result.paymentAdjustment.currency,
       });
       await query(
         `UPDATE app_payment_transactions SET refund_reference=?,updated_at=NOW() WHERE id=?`,
         [refund.id, result.paymentAdjustment.paymentId],
       );
+      if(env.PAYMENT_PROVIDER==='datatrans'){
+        try {await reconcileDatatransTransaction(refund.id);}
+        catch(error){console.warn('Credit requires later status verification',{paymentId:result.paymentAdjustment.paymentId,code:error?.code});}
+      }
       result.paymentAdjustment = {
         ...result.paymentAdjustment,
         providerReference: refund.id,
@@ -812,10 +822,16 @@ router.post(
     );
     const refunds = [];
     if (request.body.decision === 'APPROVED') {
+      if(paid.some(payment=>payment.refund_reference))
+        throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED','An existing refund must be reconciled before another credit');
+      if(paid.some(payment=>payment.provider!==env.PAYMENT_PROVIDER))
+        throw new AppError(409,'PAYMENT_PROVIDER_MISMATCH','Historical payment refunds require operations review');
       for (const payment of paid) {
         const refund = await createRefund({
           paymentIntentId: payment.provider_reference,
           paymentId: payment.id,
+          amount: payment.amount,
+          currency: payment.currency,
         });
         refunds.push({
           paymentId: payment.id,
@@ -825,7 +841,7 @@ router.post(
       }
     }
     const status =
-      request.body.decision === 'APPROVED' && paid.length && env.PAYMENT_PROVIDER === 'stripe'
+      request.body.decision === 'APPROVED' && paid.length && env.PAYMENT_PROVIDER === 'datatrans'
         ? 'APPROVED_REFUND_PENDING'
         : request.body.decision;
     await transaction(async (connection) => {
@@ -891,6 +907,12 @@ router.post(
         ipAddress: request.ip,
       });
     });
+    if(env.PAYMENT_PROVIDER==='datatrans'){
+      for(const refund of refunds){
+        try {await reconcileDatatransTransaction(refund.providerReference);}
+        catch(error){console.warn('Credit requires later status verification',{paymentId:refund.paymentId,code:error?.code});}
+      }
+    }
     await notifyBookingAudience(item.reservation_id, {
       type: 'CANCELLATION_REQUEST',
       title: 'Cancellation request updated',

@@ -1,5 +1,6 @@
 import {describe,it,expect} from 'vitest';
-import {websiteVehiclePredicate,availabilityDateParams,listAvailableVehicles} from '../src/services/vehicle-availability.js';
+import {websiteVehiclePredicate,availabilityDateParams,listAvailableVehicles,availableClassSql} from '../src/services/vehicle-availability.js';
+import {assertVehicleCapacity} from '../src/services/vehicle-capacity.js';
 
 describe('website search policy',()=>{
  it('uses website country, service and inclusive reserved-date predicates',()=>{
@@ -15,5 +16,19 @@ describe('website search policy',()=>{
   expect(rows).toEqual([{id:9}]);expect(captured.params).toEqual([3,1,2,...availabilityDateParams('2027-09-01T10:00:00Z','2027-09-01T12:00:00Z',12),null,4]);
   expect(captured.sql).toContain('home.locality=COALESCE');expect(captured.sql).toContain('COALESCE(busy.reservation_detail_id,0)<>?');
   expect((captured.sql.match(/\?/g)||[]).length).toBe(captured.params.length);
+ });
+ it('excludes explicit zero seating in searches, leaving passenger checks to allocation',async()=>{
+  let sql;
+  const connection={execute:async(statement)=>{sql=statement;return [[]];}};
+  await listAvailableVehicles({connection,vehicleClassId:3,countryId:2,serviceCode:'TRANSFER',
+    passengerCount:4,startAt:'2027-09-01T10:00:00Z',endAt:'2027-09-01T12:00:00Z'});
+  expect(sql).toContain("TRIM(seats.seating_capacity) REGEXP '^0+$'");
+  expect(sql).not.toContain('>=4');
+  expect(sql).toContain('SELECT MAX(latest.id)');
+  expect(availableClassSql({withDates:false,passengerCount:4})).toContain("REGEXP '^0+$'");
+ });
+ it.each([null,'','0','-2','3x','2'])('rejects invalid or insufficient seating %s at allocation',async seats=>{
+  const connection={execute:async()=>[[...(seats===null?[]:[{seating_capacity:seats,boot_capacity:'3'}])]]};
+  await expect(assertVehicleCapacity(connection,9,3)).rejects.toMatchObject({code:'VEHICLE_CAPACITY_EXCEEDED'});
  });
 });

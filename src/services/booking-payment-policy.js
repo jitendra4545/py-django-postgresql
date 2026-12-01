@@ -24,8 +24,6 @@ export const RETRYABLE_PAYMENT_STATES = Object.freeze([
   'DEFERRED',
 ]);
 
-export const MAX_UNREFERENCED_STRIPE_AGE_MS = 23 * 60 * 60_000;
-
 export const parsePaymentPayload = (value) => {
   if (!value) return {};
   try {
@@ -47,7 +45,7 @@ export const checkoutPaymentOption = (payload) => {
 export const updatedProviderPayload = (previous, latest) => {
   const before = parsePaymentPayload(previous);
   const after = parsePaymentPayload(latest);
-  const retained = Object.fromEntries(['purpose','nativeTotal','nativePaid','providerAttemptStartedAt','reconciliationRequired','providerAttemptKey','retiredProviderReferences']
+  const retained = Object.fromEntries(['purpose','nativeTotal','nativePaid','providerAttemptStartedAt','initializedAt','refno','reconciliationRequired','providerAttemptKey','retiredProviderReferences']
     .filter(key => Object.hasOwn(before,key)).map(key=>[key,before[key]]));
   return JSON.stringify({ ...retained, ...after, ...(before.checkoutPaymentOption
     ? { checkoutPaymentOption: checkoutPaymentOption(before) }
@@ -59,20 +57,16 @@ export const canRetryPayment = ({
   legacyStatus,
   paymentStatus,
   quoteIsValid,
-  createdAt,
   providerReference,
-  now = Date.now(),
 }) => {
   if (Number(legacyStatus) === 3 || !ACTIVE_PAYMENT_STATES.includes(lifecycleStatus)) return false;
   if (!RETRYABLE_PAYMENT_STATES.includes(paymentStatus)) return false;
   if (!SAVED_UNPAID_STATES.includes(lifecycleStatus) && !Number(quoteIsValid)) {
     return false;
   }
-  // Do not create a new Stripe Intent after its 24h idempotency record may expire.
-  // A deferred payment has never attempted Stripe, so the restriction does not apply.
+  // An unknown Datatrans init result must be reconciled by merchant reference.
   if (!providerReference && paymentStatus !== 'DEFERRED') {
-    const age = now - new Date(createdAt).getTime();
-    if (!Number.isFinite(age) || age > MAX_UNREFERENCED_STRIPE_AGE_MS) return false;
+    return false;
   }
   return true;
 };
@@ -88,7 +82,7 @@ export const paymentAction = ({ payment, lifecycleStatus, legacyStatus, quoteIsV
     paymentId: payment.id,
     paymentState: payment.status,
     paymentOption: checkoutPaymentOption(payment.providerPayload ?? payment.provider_payload),
-    canRetryPayment: canRetryPayment({
+    canRetryPayment: payment.provider !== 'stripe' && canRetryPayment({
       lifecycleStatus,
       legacyStatus,
       paymentStatus: payment.status,

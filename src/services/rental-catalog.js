@@ -1,11 +1,11 @@
 import { query } from '../db/pool.js';
 import { amountForDuration, billableUnits } from './legacy-pricing-rules.js';
-import { availabilityDateParams, websiteVehiclePredicate } from './vehicle-availability.js';
+import { availabilityDateParams, websiteVehiclePredicate,capacitySql } from './vehicle-availability.js';
 
 // Laravel selectCar displays only classes with a positive rate for the pickup
 // season and nearest rental-day band. A MIN across historical rates is neither
 // that list nor its price order. Physical eligibility still uses the shared policy.
-export async function listRentalVehicleClasses({ countryId, cityId, startAt, endAt }) {
+export async function listRentalVehicleClasses({ countryId, cityId, startAt, endAt, passengerCount=1 }) {
   const days = billableUnits({ serviceCode: 'CAR_RENTAL', startAt, endAt });
   const pickupDate = new Date(startAt).toISOString().slice(0, 10);
   const [seasons, durations] = await Promise.all([
@@ -28,13 +28,14 @@ export async function listRentalVehicleClasses({ countryId, cityId, startAt, end
        JOIN vehicles selected_vehicle ON selected_vehicle.id=(
          SELECT v.id FROM vehicles v
           WHERE v.vehicle_class_id=vc.id AND ${websiteVehiclePredicate({ withDates: true })}
+            AND ${capacitySql('v',passengerCount)}
           ORDER BY (EXISTS (SELECT 1 FROM vehicle_original_cities home
             WHERE home.vehicle_id=v.id AND home.deleted_at IS NULL
               AND home.locality=(SELECT name FROM cities WHERE id=?))) DESC,v.id LIMIT 1
        )
        LEFT JOIN vehicle_dimensions vd ON vd.id=(
          SELECT dimensions.id FROM vehicle_dimensions dimensions
-          WHERE dimensions.vehicle_id=selected_vehicle.id ORDER BY dimensions.id LIMIT 1
+          WHERE dimensions.vehicle_id=selected_vehicle.id ORDER BY dimensions.id DESC LIMIT 1
        )
        JOIN vehicle_class_price_rates pr ON pr.id=(
          SELECT rate.id FROM vehicle_class_price_rates rate

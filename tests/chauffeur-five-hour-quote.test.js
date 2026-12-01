@@ -121,7 +121,7 @@ describe('five-hour chauffeur booking quote', () => {
 
   it('rejects pricing instead of guessing when the configured rate is missing', async () => {
     query.mockImplementation(async (sql) => {
-      if (sql.includes('FROM vehicle_dimensions')) return [];
+      if (sql.includes('FROM vehicle_dimensions')) return [{seating_capacity:'7',boot_capacity:'3'}];
       if (sql.includes('FROM vehicle_classes')) return [{ id: 12, rental_type: 1 }];
       if (sql.includes('FROM countries')) return [{ code: 'CH' }];
       if (sql.includes('FROM rental_seasons')) return [];

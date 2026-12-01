@@ -4,7 +4,7 @@ import rateLimit from 'express-rate-limit';
 import { asyncHandler } from '../common/async-handler.js';
 import { validate } from '../common/validate.js';
 import { query } from '../db/pool.js';
-import { availabilityDateParams, availableClassSql } from '../services/vehicle-availability.js';
+import { availabilityDateParams, availableClassSql,websiteVehiclePredicate,capacitySql } from '../services/vehicle-availability.js';
 import { LEGACY_SERVICE_TYPES } from '../services/legacy-pricing-rules.js';
 import { websiteServiceToCatalogItem } from '../services/service-catalog.js';
 import { autocompletePlace, getPlaceDetails, getRoutePreview } from '../services/google-maps.js';
@@ -86,6 +86,10 @@ router.get(
          JOIN vehicles v
            ON v.vehicle_class_id=vc.id AND v.status=1 AND v.online_booking_status=1
           AND v.deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM vehicle_dimensions seats WHERE seats.vehicle_id=v.id
+            AND seats.id=(SELECT MAX(latest.id) FROM vehicle_dimensions latest WHERE latest.vehicle_id=v.id)
+            AND TRIM(seats.seating_capacity) REGEXP '^[0-9]+$'
+            AND CAST(TRIM(seats.seating_capacity) AS UNSIGNED)>0)
         WHERE c.status=1 AND c.deleted_at IS NULL
           AND (pr.id IS NOT NULL OR (vc.rental_type=3 AND (
             EXISTS (SELECT 1 FROM vehicle_class_city_wise_base_rates cr WHERE cr.vehicle_class_id=vc.id AND cr.country_id=c.id AND cr.deleted_at IS NULL)
@@ -273,12 +277,18 @@ router.get(
   asyncHandler(async (request, response) => {
     const rentType = rentTypeByService[request.query.serviceCode];
     const withDates = Boolean(request.query.startAt);
+    const transferSeason=`(SELECT id FROM rental_seasons WHERE start<=DATE(${withDates?'?':'CURRENT_DATE()'})
+      AND end>=DATE(${withDates?'?':'CURRENT_DATE()'}) AND status=1 AND deleted_at IS NULL ORDER BY id LIMIT 1)`;
     if (request.query.serviceCode === 'CAR_RENTAL' && withDates) {
       return response.json({ items: await listRentalVehicleClasses(request.query) });
     }
     const classes = await query(
       `SELECT DISTINCT vc.id, vc.title, vc.description, vc.image,
-              COALESCE(capacity.passengerCapacity, 0) AS passengerCapacity,
+              (SELECT COALESCE(MAX(CAST(cap_dim.seating_capacity AS UNSIGNED)),0)
+                FROM vehicles cap JOIN vehicle_dimensions cap_dim ON cap_dim.vehicle_id=cap.id
+                  AND cap_dim.id=(SELECT MAX(latest.id) FROM vehicle_dimensions latest WHERE latest.vehicle_id=cap.id)
+                WHERE cap.vehicle_class_id=vc.id AND ${websiteVehiclePredicate({alias:'cap',withDates})}
+                  AND ${capacitySql('cap',request.query.passengerCount)}) AS passengerCapacity,
               pr.startingPrice,
               CASE WHEN country.code='CH' THEN 'CHF' ELSE 'EUR' END AS currency
          FROM vehicle_classes vc
@@ -287,34 +297,34 @@ router.get(
             AND vcc.country_id = ? AND vcc.deleted_at IS NULL
          LEFT JOIN (
            SELECT vehicle_class_id, MIN(amount) AS startingPrice FROM (
-             SELECT vehicle_class_id,CASE WHEN rent_type=3 AND rental_duration_id=10 THEN 0 ELSE amount END AS amount
+             SELECT vehicle_class_id,amount
                FROM vehicle_class_price_rates
               WHERE country_id IN (?, 0) AND rent_type = ? AND status = 1
+                AND amount>0 AND (rent_type<>3 OR (rental_duration_id=9 AND rental_season_id=${transferSeason}))
              UNION ALL SELECT vehicle_class_id,base_rate FROM vehicle_class_city_wise_base_rates
-              WHERE country_id=? AND rent_type=3 AND ?=3 AND deleted_at IS NULL
+              WHERE country_id=? AND rent_type=3 AND ?=3 AND deleted_at IS NULL AND base_rate>0
+                AND rental_season_id=${transferSeason}
              UNION ALL SELECT tr.vehicle_class_id,tr.price FROM transfer_city_wise_prices tr
-              WHERE ?=3 AND tr.deleted_at IS NULL AND EXISTS (SELECT 1 FROM cities tc WHERE tc.id IN (tr.city_1,tr.city_2) AND tc.country_id=?)
+              WHERE ?=3 AND tr.deleted_at IS NULL AND tr.price>0 AND EXISTS (SELECT 1 FROM cities tc WHERE tc.id IN (tr.city_1,tr.city_2) AND tc.country_id=?)
            ) eligible_rates
             GROUP BY vehicle_class_id
          ) pr ON pr.vehicle_class_id = vc.id
-         LEFT JOIN (
-           SELECT v.vehicle_class_id,
-                  MAX(CAST(vd.seating_capacity AS UNSIGNED)) AS passengerCapacity
-             FROM vehicles v JOIN vehicle_dimensions vd ON vd.vehicle_id = v.id
-            WHERE v.deleted_at IS NULL AND v.status = 1 AND v.online_booking_status = 1
-            GROUP BY v.vehicle_class_id
-         ) capacity ON capacity.vehicle_class_id = vc.id
         WHERE vc.status = 1 AND vc.deleted_at IS NULL
           AND vc.rental_type=?
-          ${availableClassSql({ withDates, withCity: Boolean(request.query.cityId) })}
+          ${availableClassSql({ withDates, passengerCount:request.query.passengerCount })}
         ORDER BY pr.startingPrice, vc.title`,
       [
+        rentType,
+        request.query.countryId,
+        ...(withDates ? availabilityDateParams(request.query.startAt,request.query.endAt) : []),
         request.query.countryId,
         request.query.countryId,
         request.query.countryId,
         rentType,
+        ...(withDates?[request.query.startAt.slice(0,10),request.query.startAt.slice(0,10)]:[]),
         request.query.countryId,
         rentType,
+        ...(withDates?[request.query.startAt.slice(0,10),request.query.startAt.slice(0,10)]:[]),
         rentType,
         request.query.countryId,
         rentType,

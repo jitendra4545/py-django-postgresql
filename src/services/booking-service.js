@@ -31,7 +31,7 @@ export const draftFingerprint = (draft) =>
 
 export const buildDraftQuote = async (draft) => {
   const details = typeof draft.details === 'string' ? JSON.parse(draft.details) : draft.details;
-  if (!details?.vehicleClassId || !details?.legs?.length) {
+  if (!details?.legs?.length || details.legs.some(leg => !(leg.vehicleClassId ?? details.vehicleClassId))) {
     throw new AppError(
       422,
       'DRAFT_INCOMPLETE',
@@ -42,12 +42,14 @@ export const buildDraftQuote = async (draft) => {
   const legQuotes = [];
   const selected = [];
   for (const [index, leg] of details.legs.entries()) {
+    const legClassId = leg.vehicleClassId ?? details.vehicleClassId;
+    const requestedVehicleId = leg.vehicleId ?? details.vehicleId;
     const start = new Date(leg.startAt);
     const effectiveEnd = effectiveLegEndAt(draft.service_code, leg);
     const requestedEnd = new Date(effectiveEnd ?? leg.startAt);
     const end = requestedEnd > start ? requestedEnd : new Date(start.getTime() + 60 * 60_000);
     const candidates = await listAvailableVehicles({
-      vehicleClassId: details.vehicleClassId,
+      vehicleClassId: legClassId,
       countryId: leg.pickup.countryId,
       cityId: leg.pickup.cityId,
       startAt: start.toISOString(),
@@ -58,7 +60,7 @@ export const buildDraftQuote = async (draft) => {
     });
     let vehicle;
     for(const candidate of candidates){
-      if(details.vehicleId && Number(candidate.id)!==Number(details.vehicleId))continue;
+      if(requestedVehicleId && Number(candidate.id)!==Number(requestedVehicleId))continue;
       if(selected.some(previous=>previous.vehicleId===candidate.id&&previous.start<end&&previous.end>start))continue;
       try { await assertVehicleCapacity(null,candidate.id,details.passenger?.count??1,details.passenger?.luggageCount??0); }
       catch(error){if(error.code==='VEHICLE_CAPACITY_EXCEEDED')continue;throw error;}
@@ -74,7 +76,7 @@ export const buildDraftQuote = async (draft) => {
     const distanceKm = await getVerifiedRouteKm(leg);
     const quote = await calculateQuote({
       serviceCode: draft.service_code,
-      vehicleClassId: details.vehicleClassId,
+      vehicleClassId: legClassId,
       countryId: leg.pickup.countryId,
       startAt: start.toISOString(),
       endAt: end.toISOString(),
@@ -95,6 +97,7 @@ export const buildDraftQuote = async (draft) => {
       startAt: start.toISOString(),
       endAt: end.toISOString(),
       ...quote,
+      vehicleClassId: legClassId,
     });
     selected.push({ vehicleId: vehicle.id, start, end });
   }
@@ -143,11 +146,15 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
   }
   for (const [index, leg] of details.legs.entries()) {
     const quoted = quote.legs[index];
+    const legClassId = leg.vehicleClassId ?? details.vehicleClassId;
+    if (!legClassId || Number(quoted?.vehicleClassId ?? legClassId)!==Number(legClassId) ||
+        ((leg.vehicleId ?? details.vehicleId) && Number(leg.vehicleId ?? details.vehicleId)!==Number(quoted?.vehicleId)))
+      throw new AppError(409,'QUOTE_SELECTION_CHANGED','Requote the selected journey vehicle and class');
     const from = new Date(leg.startAt);
     const requested = new Date(effectiveLegEndAt(draft.service_code,leg) ?? leg.startAt);
     const until = requested > from ? requested : new Date(from.getTime() + 3_600_000);
     const available = await listAvailableVehicles({
-      vehicleClassId: details.vehicleClassId,
+      vehicleClassId: legClassId,
       countryId: leg.pickup.countryId,
       cityId: leg.pickup.cityId,
       startAt: from.toISOString(),
@@ -276,7 +283,7 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
         WHERE id=? AND reservation_id=?`,
       [
         index + 1,
-        details.vehicleClassId,
+        leg.vehicleClassId ?? details.vehicleClassId,
         details.passenger?.count ?? 1,
         details.passenger?.luggageCount ?? 0,
         JSON.stringify(leg.pickup),

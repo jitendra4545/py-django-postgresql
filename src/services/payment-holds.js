@@ -1,6 +1,7 @@
 import { recordBookingStatusEvent } from './mobile-status-events.js';
 import { query, transaction } from '../db/pool.js';
-import { cancelAbandonedPayment, createPaymentIntent, isStripeConnectivityError } from './payment-provider.js';
+import { cancelAbandonedPayment } from './payment-provider.js';
+import { parsePaymentPayload } from './booking-payment-policy.js';
 
 export const releasePendingHold = async (connection, reservationId) => {
   const [rows] = await connection.execute(
@@ -34,13 +35,9 @@ export const releasePendingHold = async (connection, reservationId) => {
   return true;
 };
 
-// A Stripe outage can make each request block for a long time. Never start
-// overlapping sweep passes, and avoid hammering Stripe every 60 seconds.
-let sweepInProgress = false;
-let stripeUnavailableUntil = 0;
-const oldMissingReferencesWarned = new Set();
-const MAX_SAFE_INTENT_RECREATION_AGE_MS = 23 * 60 * 60_000;
-const STRIPE_OUTAGE_BACKOFF_MS = 3 * 60_000;
+// Never overlap sweeps or release inventory on an unknown provider outcome.
+let sweepInProgress=false;
+const warned=new Set();
 
 export const sweepExpiredPaymentHolds = async () => {
   if (sweepInProgress) return;
@@ -49,7 +46,7 @@ export const sweepExpiredPaymentHolds = async () => {
     const pending = await query(
       `SELECT p.id AS paymentId,p.reservation_id AS reservationId,p.provider,
               p.amount,p.currency,p.created_at AS createdAt,
-              p.provider_reference AS providerReference
+              p.provider_reference AS providerReference,p.provider_payload AS providerPayload
          FROM app_payment_transactions p
          JOIN reservations arm ON arm.id=p.reservation_id
          JOIN app_quote_snapshots q ON q.id=arm.quote_snapshot_id
@@ -58,42 +55,21 @@ export const sweepExpiredPaymentHolds = async () => {
         ORDER BY p.id LIMIT 100`,
     );
     for (const payment of pending) {
-      // Safety: Never release a hold when Stripe might already have been paid.
-      // While Stripe is unreachable, keep the hold for later reconciliation.
-      if (payment.provider === 'stripe' && Date.now() < stripeUnavailableUntil) continue;
+      // Historical Stripe payments cannot be verified after SDK removal.
+      if(payment.provider==='stripe')continue;
       try {
-        let providerReference = payment.providerReference;
-        if (payment.provider === 'stripe' && !providerReference) {
-          // Reusing the original idempotency key is safe only while Stripe
-          // still retains its record (Stripe may prune keys at 24+ hours).
-          const ageMs = Date.now() - new Date(payment.createdAt).getTime();
-          if (!Number.isFinite(ageMs) || ageMs > MAX_SAFE_INTENT_RECREATION_AGE_MS) {
-            if (!oldMissingReferencesWarned.has(payment.paymentId)) {
-              oldMissingReferencesWarned.add(payment.paymentId);
-              console.warn('Expired payment has no Stripe reference; manual reconciliation required', {
-                paymentId: payment.paymentId,
-                reservationId: payment.reservationId,
-              });
-            }
-            continue;
+        const providerReference=payment.providerReference;
+        if(payment.provider==='datatrans' && !providerReference){
+          if(!warned.has(payment.paymentId)){
+            warned.add(payment.paymentId);
+            console.warn('Expired payment has unknown Datatrans init result; manual reconciliation required',
+              {paymentId:payment.paymentId,reservationId:payment.reservationId});
           }
-          const intent = await createPaymentIntent({
-            paymentId: payment.paymentId,
-            reservationId: payment.reservationId,
-            amount: payment.amount,
-            currency: payment.currency,
-          });
-          providerReference = intent.providerReference;
-          // Store the recovered Stripe reference, even if cancel subsequently
-          // fails. This avoids re-creating on a later sweep.
-          await query(
-            `UPDATE app_payment_transactions
-                SET provider_reference=?, provider_payload=?, updated_at=NOW()
-              WHERE id=? AND provider_reference IS NULL`,
-            [providerReference, JSON.stringify(intent.raw ?? {}), payment.paymentId],
-          );
+          continue;
         }
-        if (!(await cancelAbandonedPayment(payment.provider, providerReference))) continue;
+        const started=parsePaymentPayload(payment.providerPayload).initializedAt??
+          parsePaymentPayload(payment.providerPayload).providerAttemptStartedAt;
+        if (!(await cancelAbandonedPayment(payment.provider, providerReference,started))) continue;
         await transaction(async (connection) => {
           const [rows] = await connection.execute(
             'SELECT status FROM app_payment_transactions WHERE id=? FOR UPDATE',
@@ -108,22 +84,10 @@ export const sweepExpiredPaymentHolds = async () => {
           }
         });
       } catch (error) {
-        if (payment.provider === 'stripe' && isStripeConnectivityError(error)) {
-          stripeUnavailableUntil = Date.now() + STRIPE_OUTAGE_BACKOFF_MS;
-          console.error('Stripe unreachable during expired-hold cleanup; retrying after backoff', {
-            paymentId: payment.paymentId,
-            errorType: error?.type ?? error?.name,
-            code: error?.code ?? error?.raw?.detail?.code ?? 'CONNECTION_TIMEOUT',
-            backoffSeconds: STRIPE_OUTAGE_BACKOFF_MS / 1000,
-          });
-        } else {
-          console.error('Unable to release an expired unpaid booking hold', {
-            paymentId: payment.paymentId,
-            errorType: error?.type ?? error?.name,
-            code: error?.code ?? error?.raw?.detail?.code ?? 'UNKNOWN',
-            message: error?.message,
-          });
-        }
+        console.error('Unable to release an expired unpaid booking hold', {
+          paymentId: payment.paymentId, errorType:error?.type??error?.name,
+          code:error?.code??'UNKNOWN',
+        });
       }
     }
   } finally {

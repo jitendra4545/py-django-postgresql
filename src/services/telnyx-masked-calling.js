@@ -16,7 +16,7 @@ const allowedDestinations = () =>
 export const createTelnyxBridge = ({ callerPhone, recipientPhone }) => {
   const caller = normalizePhone(callerPhone);
   const recipient = normalizePhone(recipientPhone);
-  const dialNumber = normalizePhone(env.TELNYX_MASKED_NUMBER);
+  const dialNumber = normalizePhone(env.TELNYX_FROM_NUMBER || env.TELNYX_MASKED_NUMBER);
   if (!env.TELNYX_API_KEY || !env.TELNYX_CONNECTION_ID || !env.TELNYX_PUBLIC_KEY || !dialNumber) {
     throw new AppError(
       503,
@@ -135,7 +135,7 @@ const stableCommandId = (scope) => {
 export const buildTelnyxOutboundPayload = ({ inboundCallId, recipientPhone }) => ({
   connection_id: env.TELNYX_CONNECTION_ID,
   to: recipientPhone,
-  from: env.TELNYX_MASKED_NUMBER,
+  from: env.TELNYX_FROM_NUMBER || env.TELNYX_MASKED_NUMBER,
   link_to: inboundCallId,
   bridge_on_answer: true,
   command_id: stableCommandId(`dial:${inboundCallId}`),
@@ -151,7 +151,7 @@ export const handleTelnyxEvent = async (event) => {
     return;
   if (type === 'call.initiated') {
     if (
-      normalizePhone(payload.to) !== normalizePhone(env.TELNYX_MASKED_NUMBER) ||
+      normalizePhone(payload.to) !== normalizePhone(env.TELNYX_FROM_NUMBER || env.TELNYX_MASKED_NUMBER) ||
       payload.direction !== 'incoming'
     )
       return;

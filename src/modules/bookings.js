@@ -2,11 +2,12 @@ import { nativeServiceCodeSql, nativeCurrencySql, nativeLifecycleSql } from '../
 import { NATIVE_CONCIERGE_REQUESTS, NATIVE_VIP_REQUESTS } from '../services/legacy-read-adapters.js';
 import { insertNativeInquiry } from '../services/client-native-store.js';
 import { recordBookingStatusEvent } from '../services/mobile-status-events.js';
-import { PAYMENT_OPTIONS, paymentAction, updatedProviderPayload } from '../services/booking-payment-policy.js';
+import { paymentAction, updatedProviderPayload } from '../services/booking-payment-policy.js';
 import { bookingListStatusCondition } from '../services/booking-list-status.js';
 import { refreshNativeBalancePayment } from '../services/native-balance-payment.js';
 import { assertCurrentQuoteTaxPolicy } from '../services/quote-tax-policy.js';
 import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { asyncHandler } from '../common/async-handler.js';
 import { requireAuth, requireRoles } from '../common/auth.js';
@@ -30,7 +31,6 @@ import {
 import { loadBookingView } from '../services/booking-view.js';
 import { createPaymentIntent } from '../services/payment-provider.js';
 import {assertNativePaymentBalance} from '../services/native-financials.js';
-import { stripeServiceErrorCode } from '../services/stripe-network.js';
 import { loadTrackingView } from '../services/tracking.js';
 import { normalizeChauffeurDetails } from '../services/chauffeur-hours.js';
 import { listReservationInvoices } from '../services/invoice-provider.js';
@@ -68,6 +68,8 @@ const locationSchema = z.object({
   city: z.string().max(191).optional(),
 });
 const legSchema = z.object({
+  vehicleClassId: z.number().int().positive().optional(),
+  vehicleId: z.number().int().positive().optional(),
   startAt: z.string().datetime(),
   endAt: z.string().datetime().optional(),
   pickup: locationSchema,
@@ -79,7 +81,7 @@ const legSchema = z.object({
   notes: z.string().max(1000).optional(),
 });
 const detailsSchema = z.object({
-  vehicleClassId: z.number().int().positive(),
+  vehicleClassId: z.number().int().positive().optional(),
   vehicleId: z.number().int().positive().optional(),
   // Included half coverage stays selected. BOTH sums the configured HALF and
   // FULL daily prices; the frontend never supplies insurance amounts.
@@ -225,7 +227,7 @@ router.post(
 
 router.post(
   '/drafts/:draftId/checkout',
-  validate(z.object({ paymentOption: z.enum(['PAY_NOW', 'PAY_LATER']).default('PAY_NOW') }).default({})),
+  validate(z.object({ paymentOption: z.literal('PAY_NOW').default('PAY_NOW') }).default({})),
   idempotent('BOOKING_CHECKOUT'),
   asyncHandler(async (request, response) => {
     const paymentOption = request.body.paymentOption;
@@ -267,26 +269,11 @@ router.post(
           env.PAYMENT_PROVIDER,
           quote.total,
           quote.currency,
-          paymentOption === PAYMENT_OPTIONS.PAY_LATER ? 'DEFERRED' : 'CREATED',
+          'CREATED',
           request.get('Idempotency-Key') ?? null,
           JSON.stringify({ checkoutPaymentOption: paymentOption }),
         ],
       );
-      if (paymentOption === PAYMENT_OPTIONS.PAY_LATER) {
-        // Persist a real reservation and its vehicle allocation, but leave the
-        // legacy paid flag at 0. Unlike a temporary PAY_NOW hold, this does not
-        // expire with the 30-minute quote.
-        await connection.execute(
-          `UPDATE reservations SET lifecycle_status='PAYMENT_DUE',updated_at=NOW() WHERE id=?`,
-          [booking.reservationId],
-        );
-        await recordBookingStatusEvent(connection, {
-          reservationId: booking.reservationId,
-          status: 'PAYMENT_DUE',
-          actorUserId: request.auth.userId,
-          note: 'Reservation saved with Pay Later; payment is outstanding',
-        });
-      }
       await connection.execute(
         "UPDATE app_booking_drafts SET status = 'CHECKED_OUT', reservation_id = ?, updated_at = NOW() WHERE id = ?",
         [booking.reservationId, draft.id],
@@ -298,78 +285,63 @@ router.post(
         currency: quote.currency,
       };
     });
-    if (paymentOption === PAYMENT_OPTIONS.PAY_LATER) {
-      const payload = {
-        bookingId: created.reservationId,
-        reservationNo: created.reservationNo,
-        status: 'PAYMENT_DUE',
-        paymentOption,
-        canRetryPayment: true,
-        payment: { id: created.paymentId, status: 'DEFERRED' },
-      };
-      await storeIdempotencyResponse(request, 201, payload);
-      return response.status(201).json(payload);
-    }
     let payment;
+    const attemptKey=randomUUID();
     try {
+      await query('UPDATE app_payment_transactions SET provider_payload=?,updated_at=NOW() WHERE id=?',
+        [JSON.stringify({checkoutPaymentOption:paymentOption,providerAttemptKey:attemptKey,
+          providerAttemptStartedAt:new Date().toISOString()}),created.paymentId]);
       await transaction(connection=>assertNativePaymentBalance(connection,{reservation_id:created.reservationId,amount:created.amount,currency:created.currency}));
       payment = await createPaymentIntent({
         paymentId: created.paymentId,
         amount: created.amount,
         currency: created.currency,
         reservationId: created.reservationId,
+        attemptKey,
       });
+      await query('UPDATE app_payment_transactions SET provider_reference=?,provider_payload=?,status=?,updated_at=NOW() WHERE id=?',
+        [payment.providerReference,updatedProviderPayload({checkoutPaymentOption:paymentOption,
+          providerAttemptKey:attemptKey},payment.raw??{}),payment.status,created.paymentId]);
       await transaction(connection=>assertNativePaymentBalance(connection,{reservation_id:created.reservationId,amount:created.amount,currency:created.currency}));
     } catch (error) {
-      const code = stripeServiceErrorCode(error);
-      console.error('PaymentIntent initialization failed; same payment may be recovered', {
+      const code = error?.code ?? 'DATATRANS_SETUP_FAILED';
+      console.error('Datatrans initialization failed; reconcile merchant reference before retry', {
         paymentId: created.paymentId,
         code,
         errorType: error?.type ?? error?.name,
       });
       payment = {
-        status: 'FAILED',
+        ...payment,
+        status: payment?.providerReference?'PROCESSING':'FAILED',
         error:
-          code === 'STRIPE_UNREACHABLE'
-            ? 'Backend cannot reach Stripe. Restore connectivity and use payment retry for this payment ID.'
-            : 'Stripe payment setup failed; check server configuration and payment record.',
+          'Payment setup could not be confirmed. Operations must check the Datatrans merchant reference before retry.',
         code,
       };
       await transaction(async (connection) => {
         await connection.execute(
-          `UPDATE app_payment_transactions SET status='FAILED',provider_payload=?,updated_at=NOW() WHERE id=?`,
-          [JSON.stringify({ checkoutPaymentOption: paymentOption, errorCode: code }), created.paymentId],
+          `UPDATE app_payment_transactions SET status=?,provider_reference=COALESCE(provider_reference,?),provider_payload=?,updated_at=NOW() WHERE id=?`,
+          [payment.status,payment.providerReference??null,updatedProviderPayload({checkoutPaymentOption:paymentOption,
+            providerAttemptKey:attemptKey}, {...payment.raw,errorCode:code,reconciliationRequired:true}),created.paymentId],
         );
-        await connection.execute(
+        if(payment.status==='FAILED')await connection.execute(
           `UPDATE reservations SET lifecycle_status='PAYMENT_FAILED',updated_at=NOW()
            WHERE id=? AND lifecycle_status='PAYMENT_PENDING'`,
           [created.reservationId],
         );
         await recordBookingStatusEvent(connection, {
           reservationId: created.reservationId,
-          status: 'PAYMENT_FAILED',
+          status: payment.status==='FAILED'?'PAYMENT_FAILED':'PAYMENT_RECONCILIATION_REQUIRED',
           actorUserId: request.auth.userId,
-          note: 'Initial payment setup failed; booking saved for payment retry',
+          note: payment.status==='FAILED'?'Initial payment setup needs merchant reconciliation':'Provider transaction initialized; native balance changed during setup',
         });
       });
-    }
-    if (payment.providerReference) {
-      await query(
-        'UPDATE app_payment_transactions SET provider_reference = ?, provider_payload = ?, status = ?, updated_at = NOW() WHERE id = ?',
-        [
-          payment.providerReference,
-          updatedProviderPayload({ checkoutPaymentOption: paymentOption }, payment.raw ?? {}),
-          payment.status,
-          created.paymentId,
-        ],
-      );
     }
     const payload = {
       bookingId: created.reservationId,
       reservationNo: created.reservationNo,
       paymentOption,
       status: payment.status === 'FAILED' ? 'PAYMENT_FAILED' : 'PAYMENT_PENDING',
-      canRetryPayment: payment.status === 'FAILED' || payment.status === 'REQUIRES_ACTION',
+      canRetryPayment: payment.status === 'REQUIRES_ACTION',
       payment: { id: created.paymentId, ...payment },
     };
     await storeIdempotencyResponse(request, 201, payload);

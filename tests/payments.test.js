@@ -1,22 +1,30 @@
 import fs from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { stripePaymentStatus, toMinorUnits } from '../src/services/payment-core.js';
-
-describe('Stripe payment adapter', () => {
-  it('converts decimal amounts to integer cents without floating point drift', () => {
+import {createHmac} from 'node:crypto';
+import { describe, expect, it,vi } from 'vitest';
+vi.mock('../src/config/env.js',()=>({env:{PAYMENT_PROVIDER:'datatrans',DATATRANS_ENVIRONMENT:'sandbox',
+ DATATRANS_MERCHANT_ID:'12345',DATATRANS_API_PASSWORD:'test',DATATRANS_SIGN_KEY:'aa'.repeat(32),DATATRANS_RETURN_URL:'https://example.test/payment-return'}}));
+import { toMinorUnits } from '../src/services/payment-core.js';
+import {datatransStatus,constructWebhookEvent} from '../src/services/payment-provider.js';
+describe('Datatrans payment adapter', () => {
+  it('converts decimal amounts to minor units without drift', () => {
     expect(toMinorUnits('10.01')).toBe(1001);
     expect(toMinorUnits('7.999')).toBe(800);
   });
-
-  it('maps Stripe PaymentIntent states to application states', () => {
-    expect(stripePaymentStatus('succeeded')).toBe('PAID');
-    expect(stripePaymentStatus('requires_payment_method')).toBe('REQUIRES_ACTION');
-    expect(stripePaymentStatus('requires_action')).toBe('REQUIRES_ACTION');
+  it('maps hosted payment states without treating authorization as settlement', () => {
+    expect(datatransStatus('initialized')).toBe('REQUIRES_ACTION');
+    expect(datatransStatus('authorized')).toBe('PROCESSING');
+    expect(datatransStatus('settled')).toBe('PAID');
   });
-
-  it('keeps real Stripe credentials out of the environment template', () => {
-    const template = fs.readFileSync('.env.example', 'utf8');
-    expect(template).not.toMatch(/sk_(test|live)_[A-Za-z0-9]{20,}/);
-    expect(template).not.toMatch(/pk_(test|live)_[A-Za-z0-9]{20,}/);
+  it('verifies the signed raw webhook and rejects tampering', () => {
+    const payload=Buffer.from('{"transactionId":"123"}');
+    const timestamp=String(Date.now());
+    const signature=createHmac('sha256',Buffer.from('aa'.repeat(32),'hex')).update(timestamp).update(payload).digest('hex');
+    expect(constructWebhookEvent(payload,`t=${timestamp},s0=${signature}`)).toEqual({transactionId:'123'});
+    expect(()=>constructWebhookEvent(Buffer.from('{"transactionId":"456"}'),`t=${timestamp},s0=${signature}`)).toThrow();
+    expect(()=>constructWebhookEvent(payload,`t=${Date.now()-600000},s0=${signature}`)).toThrow();
+  });
+  it('documents empty credential placeholders', () => {
+    const template=fs.readFileSync('.env.example','utf8');
+    expect(template).toMatch(/DATATRANS_SIGN_KEY=\r?\n/);
   });
 });

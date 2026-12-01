@@ -60,8 +60,8 @@ export async function syncNativeBalancePayment(connection, reservationId, userId
       return { payment: { ...current, amount: position.balance, currency: position.currency }, blocked: false, position, lifecycleStatus:resolvedLifecycle };
     }
     if (current.currency !== position.currency || !new Decimal(current.amount).equals(position.balance)) {
-      // The retry endpoint cancels this non-settled provider intent before
-      // replacing its amount. Never modify an initialized Stripe amount here.
+      // The retry endpoint verifies a terminal or expired gateway transaction
+      // before replacing its amount. Never modify a live provider amount here.
       if(current.provider_reference && ['FAILED','REQUIRES_ACTION','CREATED'].includes(current.status))
         return {payment:{...current,amount:position.balance,currency:position.currency},position,blocked:false,lifecycleStatus:resolvedLifecycle,needsReprice:true};
       return blocked('ACTIVE_PROVIDER_AMOUNT_CHANGED', position);

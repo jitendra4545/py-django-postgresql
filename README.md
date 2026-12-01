@@ -1,3 +1,11 @@
+# Release v7: one draft, multiple same-service journeys
+
+Use the existing POST /api/v1/bookings/drafts, PUT /api/v1/bookings/drafts/{draftId}/details, POST /api/v1/bookings/drafts/{draftId}/quote, and POST /api/v1/bookings/drafts/{draftId}/checkout. Each leg may select its own vehicleClassId and optional vehicleId. One reservation and one PAY_NOW Datatrans payment cover all legs. Transfer and Chauffeur still require separate drafts/reservations. No new database migration; run npm run db:client:verify against the existing v7 schema. Production Telnyx values belong only in server environment variables. See docs/MULTI_JOURNEY.md.
+
+# Release v7 payment and compatibility update
+
+See [release notes](docs/V7_UPDATE_RELEASE_NOTES.md), [Datatrans mobile integration](docs/DATATRANS_MOBILE_INTEGRATION.md), [admin compatibility matrix](docs/ADMIN_COMPATIBILITY_MATRIX.md), and [database/deployment checklist](docs/DATABASE_AND_DEPLOYMENT.md). Historical Stripe instructions below are superseded for new transactions.
+
 # Drive Luxury v2.8.0 update
 
 Read [Booking finance changes](docs/BOOKING_FINANCE_V2.8.md) for the latest tax, expenses, payment and deployment behavior.

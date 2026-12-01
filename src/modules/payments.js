@@ -1,8 +1,7 @@
 import { refreshNativeBalancePayment } from '../services/native-balance-payment.js';
 import { nativeLifecycleSql } from '../services/legacy-reservation-adapter.js';
-import { recordBookingStatusEvent } from '../services/mobile-status-events.js';
-import {assertNativePaymentBalance,markNativeFinancialChange} from '../services/native-financials.js';
-import { ACTIVE_PAYMENT_STATES, SAVED_UNPAID_STATES, updatedProviderPayload, parsePaymentPayload } from '../services/booking-payment-policy.js';
+import { assertNativePaymentBalance,markNativeFinancialChange } from '../services/native-financials.js';
+import { ACTIVE_PAYMENT_STATES, SAVED_UNPAID_STATES } from '../services/booking-payment-policy.js';
 import { initializeNativeBalanceIntent } from '../services/native-balance-intent.js';
 import { Router } from 'express';
 import { asyncHandler } from '../common/async-handler.js';
@@ -12,389 +11,29 @@ import { env } from '../config/env.js';
 import { one, transaction } from '../db/pool.js';
 import { getReservationForAccess } from '../services/access.js';
 import { notifyBookingAudience } from '../services/notifications.js';
-import { releasePendingHold } from '../services/payment-holds.js';
-import { stripeServiceErrorCode } from '../services/stripe-network.js';
-import {
-  constructWebhookEvent,
-  stripePaymentStatus,
-} from '../services/payment-provider.js';
+import { constructWebhookEvent } from '../services/payment-provider.js';
+import { reconcileDatatransTransaction } from '../services/datatrans-settlement.js';
 
-const router = Router();
-
-router.post(
-  '/webhook',
-  asyncHandler(async (request, response) => {
-    const raw = request.rawBody;
-
-    let event;
-
-    try {
-      if (!Buffer.isBuffer(raw)) throw new Error('RAW_BODY_MISSING');
-      event = constructWebhookEvent(raw, request.get('stripe-signature'));
-    } catch (error) {
-      console.warn('Stripe webhook verification failed', {
-        rawBodyAvailable:Buffer.isBuffer(raw),signatureHeaderPresent:Boolean(request.get('stripe-signature')),
-        reason:!Buffer.isBuffer(raw)?'RAW_BODY_MISSING':!request.get('stripe-signature')?'SIGNATURE_HEADER_MISSING':
-          String(error.message).includes('Timestamp')?'TIMESTAMP_OUT_OF_TOLERANCE':'SIGNATURE_MISMATCH',
-      });
-      throw new AppError(401, 'WEBHOOK_SIGNATURE_INVALID', 'Stripe webhook signature is invalid');
-    }
-
-    const object = event.data?.object ?? event;
-
-    const providerReference =
-      object.object === 'payment_intent'
-        ? object.id
-        : typeof object.payment_intent === 'string'
-          ? object.payment_intent
-          : object.payment_intent?.id;
-
-    if (!providerReference) {
-      return response.status(200).json({
-        received: true,
-        ignored: true,
-      });
-    }
-
-    const payment = await one('SELECT * FROM app_payment_transactions WHERE provider_reference=?', [
-      providerReference,
-    ]);
-
-    if (!payment) {
-      return response.status(200).json({
-        received: true,
-        ignored: true,
-      });
-    }
-
-    let status;
-
-    if (event.type?.startsWith('payment_intent.')) {
-      status = stripePaymentStatus(object.status);
-    }
-
-    if (event.type === 'payment_intent.payment_failed') {
-      status = 'FAILED';
-    }
-
-    if (event.type === 'charge.refunded') {
-      status = object.amount_refunded >= object.amount ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
-    }
-
-    if (event.type === 'refund.updated' && object.status === 'failed') {
-      status = 'PAID';
-    }
-
-    if (!status) {
-      status = payment.status;
-    }
-
-    const outcome = await transaction(async (connection) => {
-      await connection.execute('SELECT id FROM reservations WHERE id=? FOR UPDATE',[payment.reservation_id]);
-      const [lockedPayments] = await connection.execute(
-        `SELECT status,provider_reference,provider_payload
-         FROM app_payment_transactions
-         WHERE id=?
-         FOR UPDATE`,
-        [payment.id],
-      );
-
-      if (!lockedPayments[0]) {
-        return 'missing';
-      }
-
-      if(lockedPayments[0].provider_reference!==providerReference) return 'ignored';
-      const previousStatus = lockedPayments[0].status;
-
-      // The database unique constraint is the final authority.
-      // Two concurrent webhook deliveries may contain
-      // the same Stripe event ID.
-      try {
-        await connection.execute(
-          `INSERT INTO app_payment_webhook_events
-           (provider, provider_event_id, payload, received_at)
-           VALUES (?, ?, ?, NOW())`,
-          [payment.provider, event.id, raw.toString('utf8')],
-        );
-      } catch (error) {
-        if (
-          error?.code === 'ER_DUP_ENTRY' &&
-          String(error?.sqlMessage ?? '').includes('uq_app_payment_webhook_event')
-        ) {
-          return 'duplicate';
-        }
-
-        // Genuine database errors must not be hidden.
-        throw error;
-      }
-
-      // A delayed Stripe event must not undo
-      // a payment that was already confirmed.
-      if (
-        previousStatus === 'PAID' &&
-        !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(status)
-      ) {
-        status = 'PAID';
-      }
-
-      await connection.execute(
-        `UPDATE app_payment_transactions
-         SET status=?,
-             provider_payload=?,
-             updated_at=NOW()
-         WHERE id=?`,
-        [status, updatedProviderPayload(payment.provider_payload, object), payment.id],
-      );
-
-      if (status === 'CANCELLED') {
-        await releasePendingHold(connection, payment.reservation_id);
-      }
-
-      if (status === 'FAILED' && previousStatus !== 'PAID') {
-        const [unpaidBookings] = await connection.execute(
-          `SELECT lifecycle_status FROM reservations WHERE id=? FOR UPDATE`,
-          [payment.reservation_id],
-        );
-        if (['PAYMENT_PENDING', 'PAYMENT_DUE'].includes(unpaidBookings[0]?.lifecycle_status)) {
-          await connection.execute(
-            `UPDATE reservations SET lifecycle_status='PAYMENT_FAILED',updated_at=NOW() WHERE id=?`,
-            [payment.reservation_id],
-          );
-          await recordBookingStatusEvent(connection, {
-            reservationId: payment.reservation_id,
-            status: 'PAYMENT_FAILED',
-            actorUserId: payment.user_id,
-            note: 'Payment failed; reservation retained for payment retry',
-          });
-        }
-      }
-
-      if (status === 'PAID' && previousStatus !== 'PAID' && event.type?.startsWith('payment_intent.')) {
-        const position=await assertNativePaymentBalance(connection,payment,{allowMismatch:true});
-        const actualAmount=Number(object.amount_received??object.amount??Math.round(payment.amount*100))/100;
-        const actualCurrency=String(object.currency??payment.currency).toUpperCase();
-        const reconcile=!position.matches || actualAmount!==Number(payment.amount) || actualCurrency!==position.currency;
-        if(reconcile){
-          if(actualCurrency===position.currency)await connection.execute(`INSERT INTO reservation_payments
-            (reservation_id,total_due,payment_amount,due_amount,payment_type,note,payment_date,status,user_id,created_at,updated_at)
-            VALUES (?,?,?,?,2,?,NOW(),1,?,NOW(),NOW())`,[payment.reservation_id,position.balance,actualAmount,Math.max(0,position.balance-actualAmount),
-            `Stripe received ${payment.provider_reference}; operations reconciliation required`,payment.user_id]);
-          await connection.execute('UPDATE app_payment_transactions SET provider_payload=? WHERE id=?',[
-            updatedProviderPayload(payment.provider_payload,{...object,reconciliationRequired:true}),payment.id]);
-          await recordBookingStatusEvent(connection,{reservationId:payment.reservation_id,status:'PAYMENT_RECONCILIATION_REQUIRED',actorUserId:payment.user_id,note:'Payment received after native financial state changed. Review the balance and any refund; booking state retained.'});
-          await markNativeFinancialChange(connection,payment.reservation_id);
-          return 'reconciliation';
-        }
-        const [reservations] = await connection.execute(
-          `SELECT
-             r.status,
-             ${nativeLifecycleSql()} AS lifecycle_status
-           FROM reservations r
-           JOIN reservations arm ON arm.id=r.id
-           WHERE r.id=?
-           FOR UPDATE`,
-          [payment.reservation_id],
-        );
-
-        // An expired/cancelled hold cannot be
-        // automatically resurrected.
-        if (
-          !reservations[0] ||
-          reservations[0].status === 3 ||
-          !ACTIVE_PAYMENT_STATES.includes(reservations[0].lifecycle_status)
-        ) {
-          return;
-        }
-
-        await connection.execute(
-          `UPDATE reservations
-           SET payment_status=?,
-               status=IF(status=2,2,1),
-               updated_at=NOW()
-           WHERE id=?`,
-          [env.LEGACY_PAID_PAYMENT_STATUS, payment.reservation_id],
-        );
-
-        await connection.execute(
-          `UPDATE reservations
-           SET lifecycle_status=
-             CASE
-               WHEN lifecycle_status IN (
-                 'PAYMENT_PENDING', 'CHANGE_PAYMENT_PENDING', 'PAYMENT_DUE', 'PAYMENT_FAILED'
-               ) THEN 'CONFIRMED'
-               ELSE lifecycle_status
-             END,
-             updated_at=NOW()
-           WHERE id=?`,
-          [payment.reservation_id],
-        );
-
-        await connection.execute(
-          `INSERT INTO reservation_payments
-           (
-             reservation_id,
-             total_due,
-             payment_amount,
-             due_amount,
-             payment_type,
-             note,
-             payment_date,
-             status,
-             user_id,
-             created_at,
-             updated_at
-           )
-           VALUES (?, ?, ?, ?, 2, ?, NOW(), 1, ?, NOW(), NOW())`,
-          [
-            payment.reservation_id,
-            payment.amount,
-            payment.amount,
-            0,
-            `Stripe payment ${payment.provider_reference}`,
-            payment.user_id,
-          ],
-        );
-
-        await recordBookingStatusEvent(connection, {
-          reservationId: payment.reservation_id,
-          status: 'CONFIRMED',
-          actorUserId: payment.user_id,
-          note: 'Stripe payment confirmed',
-        });
-        await markNativeFinancialChange(connection,payment.reservation_id);
-      }
-
-      if (status === 'REFUNDED') {
-        const [outstandingPayments] = await connection.execute(
-          `SELECT COUNT(*) AS total
-             FROM app_payment_transactions
-             WHERE reservation_id=?
-               AND id<>?
-               AND status IN (
-                 'PAID',
-                 'PARTIALLY_REFUNDED',
-                 'REFUND_PENDING'
-               )`,
-          [payment.reservation_id, payment.id],
-        );
-
-        if (Number(outstandingPayments[0].total) === 0) {
-          await connection.execute(
-            `UPDATE reservations
-             SET payment_status=0,
-                 updated_at=NOW()
-             WHERE id=?`,
-            [payment.reservation_id],
-          );
-        }
-
-        const [requests] = await connection.execute(
-          `SELECT id
-           FROM app_booking_cancellation_requests
-           WHERE reservation_id=?
-             AND status='APPROVED_REFUND_PENDING'
-           FOR UPDATE`,
-          [payment.reservation_id],
-        );
-
-        if (requests[0] && Number(outstandingPayments[0].total) === 0) {
-          await connection.execute(
-            `UPDATE app_booking_cancellation_requests
-             SET status='APPROVED',
-                 updated_at=NOW()
-             WHERE id=?`,
-            [requests[0].id],
-          );
-
-          await connection.execute(
-            `UPDATE reservations
-             SET status=3,
-                 updated_at=NOW()
-             WHERE id=?`,
-            [payment.reservation_id],
-          );
-
-          await connection.execute(
-            `UPDATE reservations
-             SET lifecycle_status='CANCELLED',
-                 updated_at=NOW()
-             WHERE id=?`,
-            [payment.reservation_id],
-          );
-
-          await connection.execute(
-            `UPDATE app_mobile_assignment_ids a JOIN reservation_drivers rd ON rd.id=a.reservation_driver_id SET a.assignment_status='CANCELLED',a.current_slot=NULL,a.updated_at=NOW(),rd.status=2 WHERE rd.reservation_id=? AND a.assignment_status NOT IN ('COMPLETED','CANCELLED')`,
-            [payment.reservation_id],
-          );
-
-          await connection.execute(
-            `DELETE FROM vehicle_reserved_dates
-             WHERE reservation_id=?`,
-            [payment.reservation_id],
-          );
-
-          await connection.execute(
-            `UPDATE reservation_vehicles
-             SET status=2,
-                 deleted_at=NOW(),
-                 updated_at=NOW()
-             WHERE reservation_id=?
-               AND status=1`,
-            [payment.reservation_id],
-          );
-        }
-      }
-
-      return 'processed';
-    });
-
-    if (outcome === 'duplicate') {
-      console.info('Duplicate Stripe webhook acknowledged', {
-        eventId: event.id,
-        paymentId: payment.id,
-      });
-
-      return response.status(200).json({
-        received: true,
-        duplicate: true,
-      });
-    }
-
-    if (outcome === 'missing') {
-      return response.status(200).json({
-        received: true,
-        ignored: true,
-      });
-    }
-
-    // Only alert on a real payment-status transition. A duplicate or unrelated
-    // Stripe event must not generate another customer notification.
-    if (outcome === 'processed' && payment.status !== status) {
-      try {
-        await notifyBookingAudience(payment.reservation_id, {
-          type: 'PAYMENT',
-          title: 'Payment updated',
-          body: `Payment status: ${status}`,
-          data: {
-            reservationId: payment.reservation_id,
-            paymentId: payment.id,
-            status,
-          },
-        });
-      } catch (error) {
-        console.error('Payment webhook notification failed after database commit', {
-          eventId: event.id,
-          reservationId: payment.reservation_id,
-          message: error?.message,
-        });
-      }
-    }
-
-    response.status(200).json({
-      received: true,
-    });
-  }),
-);
+const router=Router();
+router.post('/webhook',asyncHandler(async(request,response)=>{
+  let event;
+  try {
+    if(!Buffer.isBuffer(request.rawBody))throw new Error('RAW_BODY_MISSING');
+    event=constructWebhookEvent(request.rawBody,request.get('datatrans-signature'));
+  } catch {
+    throw new AppError(401,'WEBHOOK_SIGNATURE_INVALID','Datatrans webhook signature is invalid');
+  }
+  const reference=String(event.transactionId??'');
+  if(!/^\d+$/.test(reference))return response.json({received:true,ignored:true});
+  const result=await reconcileDatatransTransaction(reference,{webhookPayload:request.rawBody.toString('utf8')});
+  if(['paid','refunded','updated'].includes(result.outcome)){
+    try { await notifyBookingAudience(result.reservationId,{type:'PAYMENT',title:'Payment updated',
+      body:`Payment status: ${result.status}`,data:{reservationId:result.reservationId,paymentId:result.paymentId,status:result.status}}); }
+    catch(error){console.error('Payment notification failed after commit',{paymentId:result.paymentId,errorType:error?.name});}
+  }
+  response.json({received:true,...(result.outcome==='ignored'?{ignored:true}:{}),
+    ...(result.outcome==='duplicate'?{duplicate:true}:{})});
+}));
 
 router.use(requireAuth);
 
@@ -422,6 +61,12 @@ router.get(
 
     await getReservationForAccess(request.auth, payment.reservationId);
 
+    if(payment.provider==='datatrans'){
+      const native=await one('SELECT provider_reference AS reference,refund_reference AS refundReference FROM app_payment_transactions WHERE id=?',[payment.id]);
+      if(native?.refundReference)await reconcileDatatransTransaction(native.refundReference);
+      else if(native?.reference && ['CREATED','FAILED','REQUIRES_ACTION','PROCESSING'].includes(payment.status))
+        await reconcileDatatransTransaction(native.reference);
+    }
     await refreshNativeBalancePayment(payment.reservationId,request.auth.userId);
     payment=await one(`SELECT id,reservation_id AS reservationId,provider,
       provider_reference AS providerReference,amount,currency,status,created_at AS createdAt
@@ -498,16 +143,9 @@ router.post(
       );
     }
 
-    if (!payment.provider_reference) {
-      const age = Date.now() - new Date(parsePaymentPayload(payment.provider_payload).providerAttemptStartedAt??payment.created_at).getTime();
-
-      if (payment.status !== 'DEFERRED' && (!Number.isFinite(age) || age > 23 * 60 * 60_000)) {
-        throw new AppError(
-          409,
-          'PAYMENT_RECONCILIATION_REQUIRED',
-          'This payment has no saved Stripe reference and is too old to retry automatically. Check the Stripe Dashboard first.',
-        );
-      }
+    if (!payment.provider_reference && payment.status !== 'DEFERRED') {
+      throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED',
+        'A payment initialization has an unknown result. Check the Datatrans merchant reference before retry.');
     }
 
     let intent;
@@ -516,20 +154,18 @@ router.post(
       intent = await initializeNativeBalanceIntent(payment.id,payment.reservation_id,request.auth.userId);
     } catch (error) {
       if(error instanceof AppError) throw error;
-      const code = stripeServiceErrorCode(error);
+      const code = error?.code ?? 'DATATRANS_SETUP_FAILED';
 
-      console.error('Stripe payment setup/recovery failed', {
+      console.error('Datatrans payment setup/recovery failed', {
         paymentId: payment.id,
         errorType: error?.type ?? error?.name,
         code,
       });
 
       throw new AppError(
-        code === 'STRIPE_UNREACHABLE' ? 503 : 502,
+        code === 'DATATRANS_UNREACHABLE' ? 503 : 502,
         code,
-        code === 'STRIPE_UNREACHABLE'
-          ? 'This server cannot reach Stripe. Fix outbound HTTPS connectivity or the approved proxy, then retry this SAME payment.'
-          : 'Stripe could not initialize this payment. Check backend Stripe configuration and Stripe logs.',
+        'Payment setup could not be confirmed. Check the Datatrans merchant reference before another attempt.',
       );
     }
 

@@ -930,7 +930,7 @@
           "Bookings"
         ],
         "summary": "Create a reservation with Pay Now or Pay Later",
-        "description": "Requires Idempotency-Key and a valid immutable quote. Request paymentOption=PAY_NOW (default) to create a Stripe PaymentIntent after saving the reservation; the normal unpaid hold expires when the quote expires unless a payment attempt fails. Request paymentOption=PAY_LATER to save the booking and reserve the vehicle with lifecycle PAYMENT_DUE and transaction status DEFERRED, without charging Stripe. Pay Later and failed-payment bookings remain accessible for later payment and are excluded from automatic 30-minute hold expiry. Payment success is confirmed only by a signed Stripe webhook (or mock-confirm outside production). Inventory for PAYMENT_DUE/PAYMENT_FAILED remains reserved until an explicit operations or cancellation action; agree an unpaid-booking policy before production use.",
+        "description": "Requires Idempotency-Key and a valid immutable quote. Request paymentOption=PAY_NOW (default) to initialize a Datatrans hosted transaction after saving the reservation; the normal unpaid hold expires when the quote expires unless a payment attempt fails. Request paymentOption=PAY_LATER to save the booking and reserve the vehicle with lifecycle PAYMENT_DUE and transaction status DEFERRED, without initializing Datatrans. Pay Later and failed-payment bookings remain accessible for later payment and are excluded from automatic 30-minute hold expiry. Payment success is confirmed by signed Datatrans webhook or authenticated server-side status verification (mock-confirm outside production). Inventory for PAYMENT_DUE/PAYMENT_FAILED remains reserved until an explicit operations or cancellation action; agree an unpaid-booking policy before production use.",
         "security": [
           {
             "bearerAuth": []
@@ -1033,7 +1033,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Also includes paymentId, paymentOption, paymentState and canRetryPayment plus existing payments[] array. No Stripe raw provider payload is exposed."
+        "description": "Also includes paymentId, paymentOption, paymentState and canRetryPayment plus existing payments[] array. No raw payment-provider payload is exposed."
       }
     },
     "/bookings/{reservationId}/tracking": {
@@ -1096,7 +1096,7 @@
           "Bookings"
         ],
         "summary": "Request a validated booking change",
-        "description": "The request is reviewed by operations. Approval applies the fields, reprices the booking, recreates agency commissions and creates a Stripe payment or refund adjustment when required.",
+        "description": "The request is reviewed by operations. Approval applies the fields, reprices the booking, recreates agency commissions and creates a Datatrans payment or refund adjustment when required.",
         "security": [
           {
             "bearerAuth": []
@@ -2240,13 +2240,13 @@
         ],
         "responses": {
           "200": {
-            "description": "Payment intent recreated"
+            "description": "Hosted Datatrans payment URL and transaction ID (or a mock payment in development)"
           },
           "409": {
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Reuses the original payment transaction ID and Stripe PaymentIntent/idempotency key where possible; accepts DEFERRED, FAILED, CREATED, and REQUIRES_ACTION. For saved PAYMENT_DUE or PAYMENT_FAILED reservations the original quote expiry does not block payment, and success confirms the existing booking. Old Stripe payment attempts lacking a provider reference require reconciliation rather than risking a duplicate charge. Not permitted for paid, canceled, or processing payments."
+        "description": "Reuses the original application payment ID; an active Datatrans hosted transaction is reused only while valid. A fresh provider transaction requires a verified failed, cancelled, or expired prior transaction. Accepts DEFERRED, FAILED, CREATED, and REQUIRES_ACTION. For saved PAYMENT_DUE or PAYMENT_FAILED reservations the original quote expiry does not block payment, and success confirms the existing booking. Unknown payment setup outcomes and historical Stripe payments require reconciliation rather than risking a duplicate charge. Not permitted for paid, canceled, or processing payments."
       }
     },
     "/payments/webhook": {
@@ -2257,7 +2257,7 @@
         "summary": "Receive a signed payment-provider event",
         "parameters": [
           {
-            "name": "x-webhook-signature",
+            "name": "Datatrans-Signature",
             "in": "header",
             "required": true,
             "schema": {
@@ -3023,8 +3023,8 @@
         "tags": [
           "Operations"
         ],
-        "summary": "Approve/reject cancellation and create the Stripe refund",
-        "description": "A paid cancellation stays refund-pending until Stripe confirms the refund by webhook.",
+        "summary": "Approve/reject cancellation and create a Datatrans credit",
+        "description": "A paid cancellation stays refund-pending until the Datatrans credit is verified.",
         "security": [
           {
             "bearerAuth": []

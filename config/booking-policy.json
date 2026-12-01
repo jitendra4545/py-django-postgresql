@@ -22,5 +22,5 @@
     "start"
   ],
   "cityPolicy": "Preference by original locality, then oldest vehicle ID; country-wide fallback",
-  "capacityPolicy": "Availability is physical eligibility. Capacity is validated separately when assigning a vehicle; missing dimension metadata does not hide classes."
+  "capacityPolicy": "Search excludes only an explicitly zero-seat latest vehicle dimension. Vehicle selection and reservation separately enforce passenger and luggage capacity."
 }
