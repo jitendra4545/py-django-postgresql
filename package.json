@@ -1,6 +1,6 @@
 {
   "name": "drive-luxury-backend-r1",
-  "version": "2.8.3",
+  "version": "2.8.4",
   "private": true,
   "description": "Drive Luxury API with fixed-schema legacy data adapters",
   "type": "module",

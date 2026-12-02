@@ -9,6 +9,7 @@ vi.mock('../src/services/pricing.js',()=>({calculateQuote:vi.fn(async ({vehicleC
 import {buildDraftQuote,createLegacyReservation} from '../src/services/booking-service.js';
 import {listAvailableVehicles} from '../src/services/vehicle-availability.js';
 import {calculateQuote} from '../src/services/pricing.js';
+import {assertVehicleCapacity} from '../src/services/vehicle-capacity.js';
 const leg=(time,vehicleClassId,vehicleId)=>({startAt:time,endAt:new Date(Date.parse(time)+3600000).toISOString(),pickup:{address:'Geneva',countryId:3,cityId:56},dropoff:{address:'Zurich',countryId:3,cityId:25},vehicleClassId,vehicleId});
 describe('existing draft with independent vehicle selections',()=>{
  it('quotes two differently classed legs under one total',async()=>{
@@ -40,6 +41,24 @@ describe('existing draft with independent vehicle selections',()=>{
   }});
   expect(calculateQuote.mock.calls.map(([args])=>[args.optionSelections,args.insuranceType]))
     .toEqual([[[{optionId:11,quantity:2}],'FULL'],[[],'NONE']]);
+ });
+ it('uses each journey capacity for availability, validation, and native detail rows',async()=>{
+  vi.clearAllMocks();
+  const first={...leg('2027-01-02T10:00:00Z',60,339),passengerCount:4,luggageCount:3};
+  const second={...leg('2027-01-03T10:00:00Z',62,360),passengerCount:1,luggageCount:0};
+  const draft={id:1,service_code:'TRANSFER',customer_id:8328,quote_snapshot_id:9,details:{
+    passenger:{fullName:'Test Passenger',count:2,luggageCount:1},legs:[first,second],options:[],
+  }};
+  await buildDraftQuote(draft);
+  expect(listAvailableVehicles.mock.calls.map(([args])=>[args.passengerCount,args.luggageCount])).toEqual([[4,3],[1,0]]);
+  expect(assertVehicleCapacity.mock.calls.map(([,id,count,bags])=>[id,count,bags])).toEqual([[339,4,3],[360,1,0]]);
+  const statements=[];let nextDetail=200;
+  const connection={execute:async(sql,args=[])=>{statements.push({sql,args});if(sql.startsWith('SELECT id FROM vehicles'))return [[{id:args[0]}]];if(sql.startsWith('SELECT id FROM reservations'))return [[]];if(sql.includes('INSERT INTO reservations'))return [{insertId:100}];if(sql.includes('INSERT INTO reservation_details'))return [{insertId:nextDetail++}];return [[]];}};
+  const fare=(vehicleId,total)=>({vehicleId,lines:{baseRate:total,taxableOptions:0,nonTaxableOptions:0,oneWayCharge:0,chauffeurExtraCost:0,insuranceCost:0,netCost:total,totalTax:0,total,taxes:[],options:[]},distanceKm:10});
+  await createLegacyReservation(connection,{draft,quote:{currency:'CHF',total:30,__native:{discounts:[0,0]},legs:[fare(339,10),fare(360,20)]},auth:{role:5,userId:12538}});
+  expect(statements.filter(x=>x.sql.includes('SET sequence_no=')).map(x=>x.args.slice(2,4))).toEqual([[4,3],[1,0]]);
+  expect(statements.filter(x=>x.sql.includes('INSERT INTO reservation_details')).map(x=>JSON.parse(x.args[16]))
+    .map(p=>[p.count,p.luggageCount])).toEqual([[4,3],[1,0]]);
  });
  it('rejects a selected vehicle that is unavailable for its leg',async()=>{
   const draft={service_code:'TRANSFER',customer_id:8328,revision:1,details:{passenger:{count:1},legs:[leg('2027-01-02T10:00:00Z',60,360)],options:[]}};

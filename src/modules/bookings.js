@@ -74,6 +74,8 @@ const optionSelectionsSchema = z.array(z.object({
 const legSchema = z.object({
   vehicleClassId: z.number().int().positive().optional(),
   vehicleId: z.number().int().positive().optional(),
+  passengerCount: z.number().int().positive().max(50).optional(),
+  luggageCount: z.number().int().nonnegative().max(100).optional(),
   options: optionSelectionsSchema.optional(),
   insuranceType: z.enum(['NONE', 'HALF', 'FULL', 'BOTH']).optional(),
   startAt: z.string().datetime(),

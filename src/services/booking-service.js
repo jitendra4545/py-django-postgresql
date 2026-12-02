@@ -29,6 +29,11 @@ export const draftFingerprint = (draft) =>
     )
     .digest('hex');
 
+const legCapacity = (details, leg) => ({
+  passengerCount: leg.passengerCount ?? details.passenger?.count ?? 1,
+  luggageCount: leg.luggageCount ?? details.passenger?.luggageCount ?? 0,
+});
+
 export const buildDraftQuote = async (draft) => {
   const details = typeof draft.details === 'string' ? JSON.parse(draft.details) : draft.details;
   if (!details?.legs?.length || details.legs.some(leg => !(leg.vehicleClassId ?? details.vehicleClassId))) {
@@ -42,6 +47,7 @@ export const buildDraftQuote = async (draft) => {
   const legQuotes = [];
   const selected = [];
   for (const [index, leg] of details.legs.entries()) {
+    const {passengerCount,luggageCount}=legCapacity(details,leg);
     const legClassId = leg.vehicleClassId ?? details.vehicleClassId;
     const requestedVehicleId = leg.vehicleId ?? details.vehicleId;
     const start = new Date(leg.startAt);
@@ -55,14 +61,14 @@ export const buildDraftQuote = async (draft) => {
       startAt: start.toISOString(),
       endAt: end.toISOString(),
       serviceCode: draft.service_code,
-      passengerCount: details.passenger?.count ?? 1,
-      luggageCount: details.passenger?.luggageCount ?? 0,
+      passengerCount,
+      luggageCount,
     });
     let vehicle;
     for(const candidate of candidates){
       if(requestedVehicleId && Number(candidate.id)!==Number(requestedVehicleId))continue;
       if(selected.some(previous=>previous.vehicleId===candidate.id&&previous.start<end&&previous.end>start))continue;
-      try { await assertVehicleCapacity(null,candidate.id,details.passenger?.count??1,details.passenger?.luggageCount??0); }
+      try { await assertVehicleCapacity(null,candidate.id,passengerCount,luggageCount); }
       catch(error){if(error.code==='VEHICLE_CAPACITY_EXCEEDED')continue;throw error;}
       vehicle=candidate;break;
     }
@@ -145,6 +151,7 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
       throw new AppError(409, 'VEHICLE_UNAVAILABLE', 'The quoted vehicle is no longer available');
   }
   for (const [index, leg] of details.legs.entries()) {
+    const {passengerCount,luggageCount}=legCapacity(details,leg);
     const quoted = quote.legs[index];
     const legClassId = leg.vehicleClassId ?? details.vehicleClassId;
     if (!legClassId || Number(quoted?.vehicleClassId ?? legClassId)!==Number(legClassId) ||
@@ -161,10 +168,10 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
       endAt: until.toISOString(),
       serviceCode: draft.service_code,
       connection,
-      passengerCount: details.passenger?.count ?? 1,
-      luggageCount: details.passenger?.luggageCount ?? 0,
+      passengerCount,
+      luggageCount,
     });
-    await assertVehicleCapacity(connection,quoted.vehicleId,details.passenger?.count??1,details.passenger?.luggageCount??0);
+    await assertVehicleCapacity(connection,quoted.vehicleId,passengerCount,luggageCount);
     if (!available.some((vehicle) => Number(vehicle.id) === Number(quoted.vehicleId))) {
       throw new AppError(
         409,
@@ -236,6 +243,7 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
   );
 
   for (const [index, leg] of details.legs.entries()) {
+    const {passengerCount,luggageCount}=legCapacity(details,leg);
     const endAt =
       effectiveLegEndAt(draft.service_code, leg) ??
       new Date(new Date(leg.startAt).getTime() + 3_600_000).toISOString();
@@ -270,7 +278,7 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
         leg.dropoff?.city ?? null,
         leg.pickup.cityId ?? 0,
         leg.dropoff?.cityId ?? 0,
-        JSON.stringify(details.passenger ?? {}),
+        JSON.stringify({...details.passenger,count:passengerCount,luggageCount}),
         leg.notes ?? null,
       ],
     );
@@ -284,8 +292,8 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
       [
         index + 1,
         leg.vehicleClassId ?? details.vehicleClassId,
-        details.passenger?.count ?? 1,
-        details.passenger?.luggageCount ?? 0,
+        passengerCount,
+        luggageCount,
         JSON.stringify(leg.pickup),
         JSON.stringify(leg.dropoff ?? {}),
         details.passenger?.flightNumber ?? null,
