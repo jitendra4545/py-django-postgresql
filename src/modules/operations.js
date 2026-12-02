@@ -768,8 +768,10 @@ router.post(
         currency: result.paymentAdjustment.currency,
       });
       await query(
-        `UPDATE app_payment_transactions SET refund_reference=?,updated_at=NOW() WHERE id=?`,
-        [refund.id, result.paymentAdjustment.paymentId],
+        `UPDATE app_payment_transactions SET refund_reference=?,
+          provider_payload=IF(? IS NULL,provider_payload,JSON_SET(COALESCE(provider_payload,'{}'),'$.refundAttemptId',?,'$.refundRequestedAmount',?)),
+          updated_at=NOW() WHERE id=?`,
+        [refund.id, refund.attemptId??null,refund.attemptId??null,refund.amount??null,result.paymentAdjustment.paymentId],
       );
       if(env.PAYMENT_PROVIDER==='datatrans'){
         try {await reconcileDatatransTransaction(refund.id);}
@@ -836,6 +838,8 @@ router.post(
         refunds.push({
           paymentId: payment.id,
           providerReference: refund.id,
+          attemptId: refund.attemptId??null,
+          amount: refund.amount??null,
           status: refund.status,
         });
       }
@@ -853,8 +857,9 @@ router.post(
         for (const refund of refunds) {
           await connection.execute(
             `UPDATE app_payment_transactions
-                SET status='REFUNDED',refund_reference=?,updated_at=NOW() WHERE id=?`,
-            [refund.providerReference, refund.paymentId],
+                SET status='REFUNDED',refund_reference=?,provider_payload=IF(? IS NULL,provider_payload,
+                  JSON_SET(COALESCE(provider_payload,'{}'),'$.refundAttemptId',?,'$.refundRequestedAmount',?)),updated_at=NOW() WHERE id=?`,
+            [refund.providerReference,refund.attemptId,refund.attemptId,refund.amount,refund.paymentId],
           );
         }
         await connection.execute(
@@ -880,8 +885,9 @@ router.post(
         for (const refund of refunds) {
           await connection.execute(
             `UPDATE app_payment_transactions
-                SET status='REFUND_PENDING',refund_reference=?,updated_at=NOW() WHERE id=?`,
-            [refund.providerReference, refund.paymentId],
+                SET status='REFUND_PENDING',refund_reference=?,provider_payload=IF(? IS NULL,provider_payload,
+                  JSON_SET(COALESCE(provider_payload,'{}'),'$.refundAttemptId',?,'$.refundRequestedAmount',?)),updated_at=NOW() WHERE id=?`,
+            [refund.providerReference,refund.attemptId,refund.attemptId,refund.amount,refund.paymentId],
           );
         }
         await connection.execute(

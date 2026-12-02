@@ -8,7 +8,7 @@ import { nativeLifecycleSql } from './legacy-reservation-adapter.js';
 
 const safeGatewayDetails = raw => ({transactionId:raw.transactionId,merchantId:raw.merchantId,
   refno:raw.refno,status:raw.status,currency:raw.currency,
-  amount:raw.detail?.authorize?.amount ?? raw.detail?.settle?.amount ?? null});
+  amount:raw.settledAmount ?? raw.detail?.authorize?.amount ?? raw.detail?.settle?.amount ?? null});
 const successful = status => ['settled','transmitted'].includes(String(status).toLowerCase());
 const successfulRefund = status => ['settled','transmitted','credited'].includes(String(status).toLowerCase());
 
@@ -24,14 +24,20 @@ export async function reconcileDatatransTransaction(reference,{webhookPayload=nu
   const stored=parsePaymentPayload(payment.provider_payload);
   if(stored.reservationId && Number(stored.reservationId)!==Number(payment.reservation_id))
     throw new PaymentGatewayError('DATATRANS_BOOKING_MISMATCH',409);
-  const expectedRef=isRefund?`DL-R-${payment.id}`:(stored.refno??`DL-${payment.id}-first`);
+  const v2Refund=isRefund && String(payment.provider_reference)===String(reference) && Boolean(stored.refundAttemptId);
+  const expectedRef=isRefund&&!v2Refund?`DL-R-${payment.id}`:(stored.refno??`DL-${payment.id}-first`);
   if(String(raw.merchantId)!==String(env.DATATRANS_MERCHANT_ID) || raw.refno!==expectedRef ||
       String(raw.currency).toUpperCase()!==String(payment.currency).toUpperCase())
     throw new PaymentGatewayError('DATATRANS_REFERENCE_MISMATCH',409);
-  const amount=Number(isRefund?(raw.detail?.credit?.amount ?? raw.detail?.authorize?.amount):
-    (raw.detail?.authorize?.amount ?? raw.detail?.settle?.amount));
-  if((isRefund?successfulRefund(raw.status):successful(raw.status)) && (!Number.isSafeInteger(amount) || amount<=0 ||
-      (!isRefund && amount!==toMinorUnits(payment.amount)) || (isRefund && amount>toMinorUnits(payment.amount))))
+  const refundAttempt=v2Refund?raw.attempts?.find(attempt=>String(attempt.attemptId)===String(stored.refundAttemptId)&&attempt.type==='credit'):null;
+  const refundComplete=v2Refund?Boolean(refundAttempt && successfulRefund(refundAttempt.status)):
+    (isRefund && successfulRefund(raw.status));
+  const amount=Number(v2Refund?(refundAttempt?.settledAmount ?? refundAttempt?.amount):
+    isRefund?(raw.detail?.credit?.amount ?? raw.detail?.authorize?.amount):
+      (raw.settledAmount ?? raw.detail?.authorize?.amount ?? raw.detail?.settle?.amount));
+  if((isRefund?refundComplete:successful(raw.status)) && (!Number.isSafeInteger(amount) || amount<=0 ||
+      (!isRefund && amount!==toMinorUnits(payment.amount)) || (isRefund && (amount>toMinorUnits(payment.amount) ||
+        (v2Refund && (amount!==Number(stored.refundRequestedAmount) || Number(raw.refundedAmount)<amount))))))
     throw new PaymentGatewayError('DATATRANS_AMOUNT_MISMATCH',409);
   const outcome=await transaction(async connection=>{
     await connection.execute('SELECT id FROM reservations WHERE id=? FOR UPDATE',[payment.reservation_id]);
@@ -39,15 +45,15 @@ export async function reconcileDatatransTransaction(reference,{webhookPayload=nu
     const current=rows[0];
     if(!current || String(isRefund?current.refund_reference:current.provider_reference)!==String(reference))return 'ignored';
     if(webhookPayload){
-      const eventId=`${reference}:${raw.status}`;
+      const eventId=`${reference}:${isRefund?`credit:${stored.refundAttemptId??'legacy'}`:'payment'}:${raw.status}`;
       try {
         await connection.execute(`INSERT INTO app_payment_webhook_events
           (provider,provider_event_id,payload,received_at) VALUES (?,?,?,NOW())`,
           ['datatrans',eventId,JSON.stringify({transactionId:reference,status:raw.status}),]);
-      }catch(error){if(error?.code==='ER_DUP_ENTRY')return 'duplicate';throw error;}
+      }catch(error){if(error?.code!=='ER_DUP_ENTRY')throw error;}
     }
     if(isRefund){
-      if(!successfulRefund(raw.status))return 'pending';
+      if(!refundComplete)return 'pending';
       if(['REFUNDED','PARTIALLY_REFUNDED'].includes(current.status))return 'duplicate';
       const full=amount===toMinorUnits(current.amount);
       await connection.execute("UPDATE app_payment_transactions SET status=?,updated_at=NOW() WHERE id=?",

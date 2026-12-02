@@ -41,6 +41,25 @@ describe('Datatrans native settlement',()=>{
   expect((await reconcileDatatransTransaction('123')).outcome).toBe('updated');
   expect(sql.some(s=>s.includes('INSERT INTO reservation_payments'))).toBe(false);
  });
+ it('verifies v2 settledAmount and settles once with a UUID reference',async()=>{
+  payment.provider_reference='9f13e6b0-11a2-43c3-8d49-3b3fe451b070';
+  gateway.retrieve.mockResolvedValue({raw:{transactionId:payment.provider_reference,merchantId:'12345',
+    refno:'DL-7-attempt',currency:'CHF',status:'settled',settledAmount:5000},status:'PAID'});
+  expect((await reconcileDatatransTransaction(payment.provider_reference)).outcome).toBe('paid');
+  expect(sql.filter(s=>s.includes('INSERT INTO reservation_payments'))).toHaveLength(1);
+ });
+ it('requires the matching settled v2 credit attempt before marking a refund',async()=>{
+  payment.provider_reference='9f13e6b0-11a2-43c3-8d49-3b3fe451b070';
+  payment.refund_reference=payment.provider_reference;payment.status='REFUND_PENDING';
+  payment.provider_payload=JSON.stringify({refno:'DL-7-attempt',reservationId:9,refundAttemptId:'9876',refundRequestedAmount:2500});
+  const status={transactionId:payment.provider_reference,merchantId:'12345',refno:'DL-7-attempt',
+    currency:'CHF',status:'settled',settledAmount:5000,refundedAmount:0,attempts:[]};
+  gateway.retrieve.mockImplementation(async()=>({raw:status,status:'PAID'}));
+  expect((await reconcileDatatransTransaction(payment.provider_reference)).outcome).toBe('pending');
+  status.refundedAmount=2500;status.attempts=[{attemptId:'9876',type:'credit',status:'settled',settledAmount:2500}];
+  expect((await reconcileDatatransTransaction(payment.provider_reference)).outcome).toBe('refunded');
+  expect(payment.status).toBe('PARTIALLY_REFUNDED');
+ });
  it('rejects a mismatched merchant, booking, amount, or currency before native writes',async()=>{
   for(const change of [{merchantId:'other'},{refno:'other'},{currency:'EUR'},{detail:{authorize:{amount:4999}}}]){
    gateway.retrieve.mockResolvedValueOnce({raw:{...raw(),...change},status:'PAID'});

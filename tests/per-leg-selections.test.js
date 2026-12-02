@@ -30,6 +30,17 @@ describe('existing draft with independent vehicle selections',()=>{
   expect(statements.filter(x=>x.sql.includes('SET sequence_no=' )).map(x=>x.args.slice(0,2))).toEqual([[1,60],[2,62]]);
   expect(statements.filter(x=>x.sql.includes('INSERT INTO reservation_vehicles')).map(x=>x.args.slice(0,3))).toEqual([[100,200,339],[100,201,360]]);
  });
+ it('prices different extras and coverage independently for each leg',async()=>{
+  vi.clearAllMocks();
+  const first=leg('2027-01-02T10:00:00Z',60,339),second=leg('2027-01-03T10:00:00Z',62,360);
+  first.options=[{optionId:11,quantity:2}];first.insuranceType='FULL';
+  second.options=[];second.insuranceType='NONE';
+  await buildDraftQuote({service_code:'TRANSFER',customer_id:8328,revision:1,details:{
+    passenger:{count:1},legs:[first,second],options:[{optionId:12,quantity:1}],insuranceType:'HALF',
+  }});
+  expect(calculateQuote.mock.calls.map(([args])=>[args.optionSelections,args.insuranceType]))
+    .toEqual([[[{optionId:11,quantity:2}],'FULL'],[[],'NONE']]);
+ });
  it('rejects a selected vehicle that is unavailable for its leg',async()=>{
   const draft={service_code:'TRANSFER',customer_id:8328,revision:1,details:{passenger:{count:1},legs:[leg('2027-01-02T10:00:00Z',60,360)],options:[]}};
   await expect(buildDraftQuote(draft)).rejects.toMatchObject({code:'VEHICLE_UNAVAILABLE'});

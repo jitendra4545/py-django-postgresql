@@ -32,7 +32,11 @@ export async function initializeNativeBalanceIntent(paymentId,reservationId,user
       const expired=old.status==='REQUIRES_ACTION' && Number.isFinite(started) &&
         Date.now()-started>35*60_000;
       if(old.status==='REQUIRES_ACTION' && position.matches){
-        if(Number.isFinite(started) && Date.now()-started<29*60_000)return {...current,reuse:old};
+        if(Number.isFinite(started) && Date.now()-started<29*60_000){
+          if(!/^\d+$/.test(String(current.provider_reference)))
+            throw new AppError(409,'PAYMENT_ATTEMPT_ACTIVE','The current SDK transaction may still be active; use its existing transactionId or wait for Datatrans to report a final status');
+          return {...current,reuse:old};
+        }
         if(!expired)throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED','Payment URL expiry must be verified before a new attempt');
       }
       if(!expired && !['FAILED','CANCELLED'].includes(old.status))

@@ -45,7 +45,7 @@ export const checkoutPaymentOption = (payload) => {
 export const updatedProviderPayload = (previous, latest) => {
   const before = parsePaymentPayload(previous);
   const after = parsePaymentPayload(latest);
-  const retained = Object.fromEntries(['purpose','nativeTotal','nativePaid','providerAttemptStartedAt','initializedAt','refno','reconciliationRequired','providerAttemptKey','retiredProviderReferences']
+  const retained = Object.fromEntries(['purpose','nativeTotal','nativePaid','providerAttemptStartedAt','initializedAt','refno','reconciliationRequired','providerAttemptKey','retiredProviderReferences','refundAttemptId','refundRequestedAmount']
     .filter(key => Object.hasOwn(before,key)).map(key=>[key,before[key]]));
   return JSON.stringify({ ...retained, ...after, ...(before.checkoutPaymentOption
     ? { checkoutPaymentOption: checkoutPaymentOption(before) }

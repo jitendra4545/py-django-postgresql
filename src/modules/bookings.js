@@ -67,9 +67,15 @@ const locationSchema = z.object({
   cityId: z.number().int().nonnegative().optional(),
   city: z.string().max(191).optional(),
 });
+const optionSelectionsSchema = z.array(z.object({
+  optionId: z.number().int().positive(),
+  quantity: z.number().int().positive().max(20).default(1),
+})).max(50);
 const legSchema = z.object({
   vehicleClassId: z.number().int().positive().optional(),
   vehicleId: z.number().int().positive().optional(),
+  options: optionSelectionsSchema.optional(),
+  insuranceType: z.enum(['NONE', 'HALF', 'FULL', 'BOTH']).optional(),
   startAt: z.string().datetime(),
   endAt: z.string().datetime().optional(),
   pickup: locationSchema,
@@ -97,14 +103,7 @@ const detailsSchema = z.object({
     flightNumber: z.string().max(40).optional(),
   }),
   legs: z.array(legSchema).min(1).max(20),
-  options: z
-    .array(
-      z.object({
-        optionId: z.number().int().positive(),
-        quantity: z.number().int().positive().max(20).default(1),
-      }),
-    )
-    .default([]),
+  options: optionSelectionsSchema.default([]),
   notes: z.string().max(2000).optional(),
 });
 
