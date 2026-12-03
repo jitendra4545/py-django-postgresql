@@ -22,7 +22,7 @@ describe('Datatrans attempt safety',()=>{
    expect(result.paymentUrl).toBe('https://pay.sandbox.datatrans.com/v1/start/9f13e6b0-11a2-43c3-8d49-3b3fe451b070');
    expect(result.transactionId).toBe(result.providerReference);
    expect(fetcher.mock.calls[0][0]).toBe('https://api.sandbox.datatrans.com/v2/transactions');
-   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({amount:15000,currency:'CHF',refno:'DL-7-revision-2',paymentMethods:['ECA','VIS'],option:{autoSettle:true}});
+   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({amount:15000,currency:'CHF',refno:'DL-7-revision-2',paymentMethods:['VIS','ECA'],option:{autoSettle:true}});
    expect(JSON.parse(updatedProviderPayload(JSON.stringify({providerAttemptKey:'revision-2',retiredProviderReferences:['old']}),result.raw)))
      .toMatchObject({providerAttemptKey:'revision-2',retiredProviderReferences:['old']});
  });
@@ -37,7 +37,7 @@ describe('Datatrans attempt safety',()=>{
    expect(fetcher.mock.calls.map(([url])=>url)).toEqual([
      `https://api.sandbox.datatrans.com/v2/transactions/${reference}`,
      `https://api.sandbox.datatrans.com/v2/transactions/${reference}/credit`,
-     'https://api.sandbox.datatrans.com/v1/transactions/123',
+     'https://api.sandbox.datatrans.com/v2/transactions/123',
    ]);
  });
 });

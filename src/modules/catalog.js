@@ -4,7 +4,11 @@ import rateLimit from 'express-rate-limit';
 import { asyncHandler } from '../common/async-handler.js';
 import { validate } from '../common/validate.js';
 import { query } from '../db/pool.js';
-import { availabilityDateParams, availableClassSql,websiteVehiclePredicate,capacitySql } from '../services/vehicle-availability.js';
+import {
+  capacitySql,
+  clientAvailabilityDateParams,
+  clientVehiclePredicate,
+} from '../services/vehicle-availability.js';
 import { LEGACY_SERVICE_TYPES } from '../services/legacy-pricing-rules.js';
 import { websiteServiceToCatalogItem } from '../services/service-catalog.js';
 import { autocompletePlace, getPlaceDetails, getRoutePreview } from '../services/google-maps.js';
@@ -284,17 +288,26 @@ router.get(
     }
     const classes = await query(
       `SELECT DISTINCT vc.id, vc.title, vc.description, vc.image,
-              (SELECT COALESCE(MAX(CAST(cap_dim.seating_capacity AS UNSIGNED)),0)
-                FROM vehicles cap JOIN vehicle_dimensions cap_dim ON cap_dim.vehicle_id=cap.id
-                  AND cap_dim.id=(SELECT MAX(latest.id) FROM vehicle_dimensions latest WHERE latest.vehicle_id=cap.id)
-                WHERE cap.vehicle_class_id=vc.id AND ${websiteVehiclePredicate({alias:'cap',withDates})}
-                  AND ${capacitySql('cap',request.query.passengerCount)}) AS passengerCapacity,
+              CAST(selected_dimensions.seating_capacity AS UNSIGNED) AS passengerCapacity,
               pr.startingPrice,
               CASE WHEN country.code='CH' THEN 'CHF' ELSE 'EUR' END AS currency
          FROM vehicle_classes vc
          JOIN countries country ON country.id=? AND country.status=1 AND country.deleted_at IS NULL
          JOIN vehicle_class_countries vcc ON vcc.vehicle_class_id = vc.id
             AND vcc.country_id = ? AND vcc.deleted_at IS NULL
+         JOIN vehicles selected_vehicle ON selected_vehicle.id=(
+           SELECT available_vehicle.id FROM vehicles available_vehicle
+            WHERE available_vehicle.vehicle_class_id=vc.id
+              AND ${clientVehiclePredicate({alias:'available_vehicle',withDates})}
+              AND ${capacitySql('available_vehicle')}
+            ORDER BY (EXISTS (SELECT 1 FROM vehicle_original_cities home
+              WHERE home.vehicle_id=available_vehicle.id AND home.deleted_at IS NULL
+                AND home.locality=(SELECT name FROM cities WHERE id=?))) DESC,available_vehicle.id LIMIT 1
+         )
+         LEFT JOIN vehicle_dimensions selected_dimensions ON selected_dimensions.id=(
+           SELECT dimensions.id FROM vehicle_dimensions dimensions
+            WHERE dimensions.vehicle_id=selected_vehicle.id ORDER BY dimensions.id DESC LIMIT 1
+         )
          LEFT JOIN (
            SELECT vehicle_class_id, MIN(amount) AS startingPrice FROM (
              SELECT vehicle_class_id,amount
@@ -311,26 +324,23 @@ router.get(
          ) pr ON pr.vehicle_class_id = vc.id
         WHERE vc.status = 1 AND vc.deleted_at IS NULL
           AND vc.rental_type=?
-          ${availableClassSql({ withDates, passengerCount:request.query.passengerCount })}
         ORDER BY pr.startingPrice, vc.title`,
       [
-        rentType,
-        request.query.countryId,
-        ...(withDates ? availabilityDateParams(request.query.startAt,request.query.endAt) : []),
-        request.query.countryId,
         request.query.countryId,
         request.query.countryId,
         rentType,
-        ...(withDates?[request.query.startAt.slice(0,10),request.query.startAt.slice(0,10)]:[]),
+        request.query.countryId,
+        ...(withDates ? clientAvailabilityDateParams(request.query.startAt,request.query.endAt) : []),
+        request.query.cityId ?? null,
         request.query.countryId,
         rentType,
         ...(withDates?[request.query.startAt.slice(0,10),request.query.startAt.slice(0,10)]:[]),
+        request.query.countryId,
+        rentType,
+        ...(withDates?[request.query.startAt.slice(0,10),request.query.startAt.slice(0,10)]:[]),
         rentType,
         request.query.countryId,
         rentType,
-        rentType,
-        request.query.countryId,
-        ...(withDates ? availabilityDateParams(request.query.startAt, request.query.endAt) : []),
       ],
     );
     response.json({

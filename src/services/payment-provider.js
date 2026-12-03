@@ -8,6 +8,7 @@ const sandbox = env.DATATRANS_ENVIRONMENT === 'sandbox';
 const api = sandbox ? 'https://api.sandbox.datatrans.com' : 'https://api.datatrans.com';
 const pay = sandbox ? 'https://pay.sandbox.datatrans.com' : 'https://pay.datatrans.com';
 const refno = (paymentId, attemptKey) => `DL-${paymentId}-${String(attemptKey ?? 'first').slice(0, 20)}`;
+export const isDatatransReference = reference => /^(?:\d+|[A-Za-z0-9-]{20,80})$/.test(String(reference ?? ''));
 
 export const datatransStatus = status => ({
   initialized: 'REQUIRES_ACTION', authorized: 'PROCESSING', settled: 'PAID',
@@ -49,7 +50,7 @@ export const createPaymentIntent = async ({paymentId,amount,currency,reservation
   const reference = refno(paymentId,attemptKey);
   const data = await call('POST','/v2/transactions',{
     amount:toMinorUnits(amount),currency:String(currency).toUpperCase(),refno:reference,
-    paymentMethods:['ECA','VIS'],option:{autoSettle:true},
+    paymentMethods:['VIS','ECA'],option:{autoSettle:true},
     redirect:{successUrl:env.DATATRANS_RETURN_URL,cancelUrl:env.DATATRANS_RETURN_URL,
       errorUrl:env.DATATRANS_RETURN_URL},
   });
@@ -63,9 +64,9 @@ export const createPaymentIntent = async ({paymentId,amount,currency,reservation
 };
 
 export const retrievePaymentIntent = async transactionId => {
-  // Existing numeric references were initialized before the v2 migration.
-  const version=/^\d+$/.test(String(transactionId))?'v1':'v2';
-  const raw=await call('GET',`/${version}/transactions/${encodeURIComponent(transactionId)}`);
+  // Datatrans v2 also accepts historic v1 numeric references and returns the
+  // v2 status shape, so all status polling now uses one endpoint.
+  const raw=await call('GET',`/v2/transactions/${encodeURIComponent(transactionId)}`);
   if (String(raw.transactionId)!==String(transactionId)) throw new PaymentGatewayError('DATATRANS_INVALID_RESPONSE',502);
   return {providerReference:String(transactionId),transactionId:String(transactionId),
     status:datatransStatus(raw.status),providerStatus:raw.status,
@@ -76,16 +77,11 @@ export const createRefund = async ({paymentIntentId,paymentId,amount,currency}) 
   if (env.PAYMENT_PROVIDER === 'mock') return {id:`mock_refund_${paymentId}_${Date.now()}`,status:'succeeded'};
   if (!paymentIntentId || !currency || !Number.isFinite(Number(amount)))
     throw new PaymentGatewayError('REFUND_PAYMENT_INCOMPLETE',409);
-  const version=/^\d+$/.test(String(paymentIntentId))?'v1':'v2';
-  const data=await call('POST',`/${version}/transactions/${encodeURIComponent(paymentIntentId)}/credit`,{
+  const data=await call('POST',`/v2/transactions/${encodeURIComponent(paymentIntentId)}/credit`,{
     amount:toMinorUnits(amount),currency,refno:`DL-R-${paymentId}`,
   });
-  if(version==='v2'){
-    if(!data.attemptId)throw new PaymentGatewayError('DATATRANS_INVALID_RESPONSE',502);
-    return {id:String(paymentIntentId),attemptId:String(data.attemptId),amount:toMinorUnits(amount),status:'pending'};
-  }
-  if (!data.transactionId) throw new PaymentGatewayError('DATATRANS_INVALID_RESPONSE',502);
-  return {id:String(data.transactionId),status:'pending'};
+  if(!data.attemptId)throw new PaymentGatewayError('DATATRANS_INVALID_RESPONSE',502);
+  return {id:String(paymentIntentId),attemptId:String(data.attemptId),amount:toMinorUnits(amount),status:'pending'};
 };
 
 // Do not release inventory without a definite unsuccessful provider status.

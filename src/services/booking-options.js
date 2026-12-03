@@ -3,13 +3,13 @@ import { notFound } from '../common/errors.js';
 import { LEGACY_SERVICE_TYPES } from './legacy-pricing-rules.js';
 import { resolveInsurance } from './insurance-policy.js';
 import { vehicleInsuranceSource } from './vehicle-insurance-source.js';
-import { listAvailableVehicles } from './vehicle-availability.js';
+import { listClientAvailableVehicles } from './vehicle-availability.js';
 
 export async function loadBookingOptions(vehicleClassId,serviceCode,{vehicleId=null,countryId=null,cityId=null,startAt=null,endAt=null}={}){
   const klass=await one(`SELECT * FROM vehicle_classes WHERE id=? AND rental_type=? AND status=1 AND deleted_at IS NULL`,[vehicleClassId,LEGACY_SERVICE_TYPES[serviceCode]]);
   if(!klass)throw notFound('Vehicle class is not offered for this service');
   if(serviceCode==='CAR_RENTAL'&&!vehicleId&&countryId&&startAt&&endAt){
-    const available=await listAvailableVehicles({vehicleClassId,countryId,cityId,startAt,endAt,serviceCode});
+    const available=await listClientAvailableVehicles({vehicleClassId,countryId,cityId,startAt,endAt,serviceCode});
     vehicleId=available[0]?.id??null;
     if(!vehicleId)throw notFound('No rental vehicle is available for the selected dates');
   }

@@ -4,7 +4,7 @@ import { describe, expect, it,vi } from 'vitest';
 vi.mock('../src/config/env.js',()=>({env:{PAYMENT_PROVIDER:'datatrans',DATATRANS_ENVIRONMENT:'sandbox',
  DATATRANS_MERCHANT_ID:'12345',DATATRANS_API_PASSWORD:'test',DATATRANS_SIGN_KEY:'aa'.repeat(32),DATATRANS_RETURN_URL:'https://example.test/payment-return'}}));
 import { toMinorUnits } from '../src/services/payment-core.js';
-import {datatransStatus,constructWebhookEvent} from '../src/services/payment-provider.js';
+import {datatransStatus,constructWebhookEvent,isDatatransReference} from '../src/services/payment-provider.js';
 describe('Datatrans payment adapter', () => {
   it('converts decimal amounts to minor units without drift', () => {
     expect(toMinorUnits('10.01')).toBe(1001);
@@ -22,6 +22,11 @@ describe('Datatrans payment adapter', () => {
     expect(constructWebhookEvent(payload,`t=${timestamp},s0=${signature}`)).toEqual({transactionId:'123'});
     expect(()=>constructWebhookEvent(Buffer.from('{"transactionId":"456"}'),`t=${timestamp},s0=${signature}`)).toThrow();
     expect(()=>constructWebhookEvent(payload,`t=${Date.now()-600000},s0=${signature}`)).toThrow();
+  });
+  it('accepts v2 SDK transaction IDs and legacy numeric references',()=>{
+    expect(isDatatransReference('9f13e6b0-11a2-43c3-8d49-3b3fe451b070')).toBe(true);
+    expect(isDatatransReference('261202031632699293')).toBe(true);
+    expect(isDatatransReference('../invalid')).toBe(false);
   });
   it('documents empty credential placeholders', () => {
     const template=fs.readFileSync('.env.example','utf8');

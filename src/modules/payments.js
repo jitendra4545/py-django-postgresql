@@ -11,7 +11,7 @@ import { env } from '../config/env.js';
 import { one, transaction } from '../db/pool.js';
 import { getReservationForAccess } from '../services/access.js';
 import { notifyBookingAudience } from '../services/notifications.js';
-import { constructWebhookEvent } from '../services/payment-provider.js';
+import { constructWebhookEvent,isDatatransReference } from '../services/payment-provider.js';
 import { reconcileDatatransTransaction } from '../services/datatrans-settlement.js';
 
 const router=Router();
@@ -24,7 +24,7 @@ router.post('/webhook',asyncHandler(async(request,response)=>{
     throw new AppError(401,'WEBHOOK_SIGNATURE_INVALID','Datatrans webhook signature is invalid');
   }
   const reference=String(event.transactionId??'');
-  if(!/^\d+$/.test(reference))return response.json({received:true,ignored:true});
+  if(!isDatatransReference(reference))return response.json({received:true,ignored:true});
   const result=await reconcileDatatransTransaction(reference,{webhookPayload:request.rawBody.toString('utf8')});
   if(['paid','refunded','updated'].includes(result.outcome)){
     try { await notifyBookingAudience(result.reservationId,{type:'PAYMENT',title:'Payment updated',

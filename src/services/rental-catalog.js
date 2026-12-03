@@ -1,6 +1,6 @@
 import { query } from '../db/pool.js';
 import { amountForDuration, billableUnits } from './legacy-pricing-rules.js';
-import { availabilityDateParams, websiteVehiclePredicate,capacitySql } from './vehicle-availability.js';
+import { capacitySql, clientAvailabilityDateParams, clientVehiclePredicate } from './vehicle-availability.js';
 
 // Laravel selectCar displays only classes with a positive rate for the pickup
 // season and nearest rental-day band. A MIN across historical rates is neither
@@ -27,7 +27,7 @@ export async function listRentalVehicleClasses({ countryId, cityId, startAt, end
        JOIN countries country ON country.id=? AND country.status=1 AND country.deleted_at IS NULL
        JOIN vehicles selected_vehicle ON selected_vehicle.id=(
          SELECT v.id FROM vehicles v
-          WHERE v.vehicle_class_id=vc.id AND ${websiteVehiclePredicate({ withDates: true })}
+          WHERE v.vehicle_class_id=vc.id AND ${clientVehiclePredicate({ withDates: true })}
             AND ${capacitySql('v',passengerCount)}
           ORDER BY (EXISTS (SELECT 1 FROM vehicle_original_cities home
             WHERE home.vehicle_id=v.id AND home.deleted_at IS NULL
@@ -49,7 +49,7 @@ export async function listRentalVehicleClasses({ countryId, cityId, startAt, end
           WHERE cc.vehicle_class_id=vc.id AND cc.country_id=? AND cc.deleted_at IS NULL)
         AND pr.amount>0
       ORDER BY pr.amount,vc.id`,
-    [countryId, 2, countryId, ...availabilityDateParams(startAt, endAt), cityId ?? null,
+    [countryId, 2, countryId, ...clientAvailabilityDateParams(startAt, endAt), cityId ?? null,
       seasons[0]?.id ?? 0, duration.id, countryId, countryId, countryId],
   );
   return rows.map(({ bandAmount, ...item }) => ({

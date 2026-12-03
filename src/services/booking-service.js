@@ -1,4 +1,3 @@
-import {assertVehicleCapacity} from './vehicle-capacity.js';
 import { recordBookingStatusEvent } from './mobile-status-events.js';
 import crypto from 'node:crypto';
 import { v4 as uuid } from 'uuid';
@@ -6,7 +5,7 @@ import { AppError } from '../common/errors.js';
 import { LEGACY_RESERVATION_STATUS } from '../config/constants.js';
 import { calculateQuote } from './pricing.js';
 import { baseFeeTaxAmount } from './pricing-core.js';
-import { listAvailableVehicles } from './vehicle-availability.js';
+import { listClientAvailableVehicles } from './vehicle-availability.js';
 import { getVerifiedRouteKm } from './google-maps.js';
 import { billableUnits, LEGACY_SERVICE_TYPES } from './legacy-pricing-rules.js';
 import { legacyReservationNumber } from './reservation-number.js';
@@ -54,7 +53,7 @@ export const buildDraftQuote = async (draft) => {
     const effectiveEnd = effectiveLegEndAt(draft.service_code, leg);
     const requestedEnd = new Date(effectiveEnd ?? leg.startAt);
     const end = requestedEnd > start ? requestedEnd : new Date(start.getTime() + 60 * 60_000);
-    const candidates = await listAvailableVehicles({
+    const candidates = await listClientAvailableVehicles({
       vehicleClassId: legClassId,
       countryId: leg.pickup.countryId,
       cityId: leg.pickup.cityId,
@@ -65,18 +64,22 @@ export const buildDraftQuote = async (draft) => {
       luggageCount,
     });
     let vehicle;
-    for(const candidate of candidates){
-      if(requestedVehicleId && Number(candidate.id)!==Number(requestedVehicleId))continue;
+    const orderedCandidates=requestedVehicleId?[...candidates].sort((left,right)=>
+      Number(Number(right.id)===Number(requestedVehicleId))-
+      Number(Number(left.id)===Number(requestedVehicleId))):candidates;
+    for(const candidate of orderedCandidates){
       if(selected.some(previous=>previous.vehicleId===candidate.id&&previous.start<end&&previous.end>start))continue;
-      try { await assertVehicleCapacity(null,candidate.id,passengerCount,luggageCount); }
-      catch(error){if(error.code==='VEHICLE_CAPACITY_EXCEEDED')continue;throw error;}
       vehicle=candidate;break;
     }
+    // The PHP client saves its encrypted physical selection without a second
+    // availability query. Preserve that compatibility for an existing draft;
+    // new class-only selections still use the current client-ordered fleet.
+    if(!vehicle&&requestedVehicleId)vehicle={id:Number(requestedVehicleId)};
     if (!vehicle) {
       throw new AppError(
         409,
-        'VEHICLE_UNAVAILABLE',
-        `No available vehicle remains for booking leg ${index + 1}`,
+        'VEHICLE_CLASS_UNAVAILABLE',
+        `Refresh vehicle classes for booking leg ${index + 1}`,
       );
     }
     const distanceKm = await getVerifiedRouteKm(leg);
@@ -151,34 +154,10 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
       throw new AppError(409, 'VEHICLE_UNAVAILABLE', 'The quoted vehicle is no longer available');
   }
   for (const [index, leg] of details.legs.entries()) {
-    const {passengerCount,luggageCount}=legCapacity(details,leg);
     const quoted = quote.legs[index];
     const legClassId = leg.vehicleClassId ?? details.vehicleClassId;
-    if (!legClassId || Number(quoted?.vehicleClassId ?? legClassId)!==Number(legClassId) ||
-        ((leg.vehicleId ?? details.vehicleId) && Number(leg.vehicleId ?? details.vehicleId)!==Number(quoted?.vehicleId)))
+    if (!legClassId || Number(quoted?.vehicleClassId ?? legClassId)!==Number(legClassId))
       throw new AppError(409,'QUOTE_SELECTION_CHANGED','Requote the selected journey vehicle and class');
-    const from = new Date(leg.startAt);
-    const requested = new Date(effectiveLegEndAt(draft.service_code,leg) ?? leg.startAt);
-    const until = requested > from ? requested : new Date(from.getTime() + 3_600_000);
-    const available = await listAvailableVehicles({
-      vehicleClassId: legClassId,
-      countryId: leg.pickup.countryId,
-      cityId: leg.pickup.cityId,
-      startAt: from.toISOString(),
-      endAt: until.toISOString(),
-      serviceCode: draft.service_code,
-      connection,
-      passengerCount,
-      luggageCount,
-    });
-    await assertVehicleCapacity(connection,quoted.vehicleId,passengerCount,luggageCount);
-    if (!available.some((vehicle) => Number(vehicle.id) === Number(quoted.vehicleId))) {
-      throw new AppError(
-        409,
-        'VEHICLE_UNAVAILABLE',
-        'The quoted vehicle was booked; request a fresh quote',
-      );
-    }
   }
   // The PHP Reservation model assigns DL + zero-padded (3614 + reservation ID).
   // Insert with a unique temporary value, then set the number once MySQL has

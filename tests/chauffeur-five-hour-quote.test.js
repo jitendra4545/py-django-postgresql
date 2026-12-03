@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/db/pool.js', () => ({ query: vi.fn() }));
 vi.mock('../src/services/vehicle-availability.js', () => ({
-  listAvailableVehicles: vi.fn(),
+  listClientAvailableVehicles: vi.fn(),
 }));
 vi.mock('../src/services/google-maps.js', () => ({
   getVerifiedRouteKm: vi.fn(),
@@ -10,7 +10,7 @@ vi.mock('../src/services/google-maps.js', () => ({
 
 import { query } from '../src/db/pool.js';
 import { getVerifiedRouteKm } from '../src/services/google-maps.js';
-import { listAvailableVehicles } from '../src/services/vehicle-availability.js';
+import { listClientAvailableVehicles } from '../src/services/vehicle-availability.js';
 import { buildDraftQuote } from '../src/services/booking-service.js';
 import { normalizeChauffeurDetails } from '../src/services/chauffeur-hours.js';
 
@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   bandSpan = 5;
   configuredAmount = 500;
-  listAvailableVehicles.mockResolvedValue([{ id: 210 }]);
+  listClientAvailableVehicles.mockResolvedValue([{ id: 210 }]);
   getVerifiedRouteKm.mockResolvedValue(20);
   query.mockImplementation(async (sql, params) => {
     if (sql.includes('FROM vehicle_dimensions')) return [{seating_capacity:params[0]===209?'1':'7',boot_capacity:'3'}];
@@ -79,7 +79,7 @@ describe('five-hour chauffeur booking quote', () => {
       lines: { baseRate: 500, total: 500 },
     });
     expect(quote.total).toBe(500);
-    expect(listAvailableVehicles).toHaveBeenCalledWith(
+    expect(listClientAvailableVehicles).toHaveBeenCalledWith(
       expect.objectContaining({
         serviceCode: 'CHAUFFEUR',
         startAt,
@@ -93,10 +93,10 @@ describe('five-hour chauffeur booking quote', () => {
     );
   });
 
-  it('selects a physical vehicle with sufficient known capacity before quoting', async () => {
-    listAvailableVehicles.mockResolvedValue([{id:209},{id:210}]);
+  it('uses the client-ordered pickup-city vehicle before country fallback', async () => {
+    listClientAvailableVehicles.mockResolvedValue([{id:209},{id:210}]);
     const quote=await buildDraftQuote(makeDraft(5));
-    expect(quote.legs[0].vehicleId).toBe(210);
+    expect(quote.legs[0].vehicleId).toBe(209);
   });
 
   it('prorates a four-hour rate to five billable hours, not four or twenty', async () => {
