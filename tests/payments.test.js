@@ -12,8 +12,11 @@ describe('Datatrans payment adapter', () => {
   });
   it('maps hosted payment states without treating authorization as settlement', () => {
     expect(datatransStatus('initialized')).toBe('REQUIRES_ACTION');
+    expect(datatransStatus('authenticated')).toBe('PROCESSING');
     expect(datatransStatus('authorized')).toBe('PROCESSING');
     expect(datatransStatus('settled')).toBe('PAID');
+    expect(datatransStatus('unknown-new-status')).toBeNull();
+    expect(datatransStatus(null)).toBeNull();
   });
   it('verifies the signed raw webhook and rejects tampering', () => {
     const payload=Buffer.from('{"transactionId":"123"}');

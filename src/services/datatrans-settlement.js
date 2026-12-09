@@ -80,6 +80,13 @@ export async function reconcileDatatransTransaction(reference,{webhookPayload=nu
     const previous=current.status;
     const state=gateway.status;
     if(previous==='PAID' || ['REFUND_PENDING','REFUNDED','PARTIALLY_REFUNDED'].includes(previous))return 'duplicate';
+    if(!state){
+      // Keep the last known state for new/unknown Datatrans enum values.
+      await connection.execute('UPDATE app_payment_transactions SET provider_payload=?,updated_at=NOW() WHERE id=?',
+        [updatedProviderPayload(current.provider_payload,{...safeGatewayDetails(raw),
+          unmappedProviderStatus:String(raw.status??'')}),payment.id]);
+      return 'unknown';
+    }
     if(state==='PAID'){
       if(parsePaymentPayload(current.provider_payload).reconciliationRequired)return 'reconciliation';
       const position=await assertNativePaymentBalance(connection,current,{allowMismatch:true});
@@ -115,7 +122,11 @@ export async function reconcileDatatransTransaction(reference,{webhookPayload=nu
       await markNativeFinancialChange(connection,payment.reservation_id);
       return 'paid';
     }
-    if(previous==='PROCESSING' && state!=='PAID')return 'pending';
+    if(previous==='PROCESSING' && state==='PROCESSING')return 'pending';
+    // A previous unknown status may have been stored as PROCESSING. The
+    // provider's explicit initialized state restores the SDK launch state.
+    if(previous==='PROCESSING' && state==='REQUIRES_ACTION' &&
+        parsePaymentPayload(current.provider_payload).reconciliationRequired)return 'reconciliation';
     await connection.execute('UPDATE app_payment_transactions SET status=?,provider_payload=?,updated_at=NOW() WHERE id=?',
       [state,updatedProviderPayload(current.provider_payload,safeGatewayDetails(raw)),payment.id]);
     if(state==='FAILED' && previous!=='FAILED'){

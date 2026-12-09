@@ -10,11 +10,16 @@ const pay = sandbox ? 'https://pay.sandbox.datatrans.com' : 'https://pay.datatra
 const refno = (paymentId, attemptKey) => `DL-${paymentId}-${String(attemptKey ?? 'first').slice(0, 20)}`;
 export const isDatatransReference = reference => /^(?:\d+|[A-Za-z0-9-]{20,80})$/.test(String(reference ?? ''));
 
-export const datatransStatus = status => ({
-  initialized: 'REQUIRES_ACTION', authorized: 'PROCESSING', settled: 'PAID',
-  transmitted: 'PAID', failed: 'FAILED', canceled: 'CANCELLED', cancelled: 'CANCELLED',
-  expired: 'FAILED', credited:'REFUNDED',
-})[String(status ?? '').toLowerCase()] ?? 'PROCESSING';
+const DATATRANS_STATUS_MAP = Object.freeze({
+  initialized:'REQUIRES_ACTION', authenticated:'PROCESSING', authorized:'PROCESSING',
+  settled:'PAID', transmitted:'PAID', failed:'FAILED', canceled:'CANCELLED',
+  cancelled:'CANCELLED', expired:'FAILED', credited:'REFUNDED',
+});
+export const datatransStatus = status => {
+  // An unknown provider value is not evidence that card entry has started.
+  const key=String(status??'').trim().toLowerCase();
+  return Object.hasOwn(DATATRANS_STATUS_MAP,key)?DATATRANS_STATUS_MAP[key]:null;
+};
 
 export class PaymentGatewayError extends AppError {
   constructor(code, httpStatus) { super([409,503].includes(httpStatus)?httpStatus:502,code,'Payment provider request could not be verified'); this.httpStatus=httpStatus; }

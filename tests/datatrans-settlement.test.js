@@ -41,6 +41,25 @@ describe('Datatrans native settlement',()=>{
   expect((await reconcileDatatransTransaction('123')).outcome).toBe('updated');
   expect(sql.some(s=>s.includes('INSERT INTO reservation_payments'))).toBe(false);
  });
+ it('keeps the SDK launch state when Datatrans returns an unknown status',async()=>{
+  gateway.retrieve.mockResolvedValue({raw:raw('new-provider-enum'),status:null});
+  expect((await reconcileDatatransTransaction('123')).outcome).toBe('unknown');
+  expect(payment.status).toBe('REQUIRES_ACTION');
+  expect(sql.some(s=>s.includes('INSERT INTO reservation_payments'))).toBe(false);
+ });
+ it('repairs a stale PROCESSING status when Datatrans still reports initialized',async()=>{
+  payment.status='PROCESSING';
+  gateway.retrieve.mockResolvedValue({raw:raw('initialized'),status:'REQUIRES_ACTION'});
+  expect((await reconcileDatatransTransaction('123')).outcome).toBe('pending');
+  expect(payment.status).toBe('REQUIRES_ACTION');
+ });
+ it('preserves reconciliation review on a settled transaction',async()=>{
+  payment.status='PROCESSING';
+  payment.provider_payload=JSON.stringify({refno:'DL-7-attempt',reservationId:9,reconciliationRequired:true});
+  gateway.retrieve.mockResolvedValue({raw:raw('initialized'),status:'REQUIRES_ACTION'});
+  expect((await reconcileDatatransTransaction('123')).outcome).toBe('reconciliation');
+  expect(payment.status).toBe('PROCESSING');
+ });
  it('verifies v2 settledAmount and settles once with a UUID reference',async()=>{
   payment.provider_reference='9f13e6b0-11a2-43c3-8d49-3b3fe451b070';
   gateway.retrieve.mockResolvedValue({raw:{transactionId:payment.provider_reference,merchantId:'12345',
