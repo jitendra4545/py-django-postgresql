@@ -13,6 +13,9 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   API_PREFIX: z.string().default('/api/v1'),
   APP_URL: z.string().url().default('http://localhost:3000'),
+  // Agent-only: configure the public backend origin and customer-facing native invoice types.
+  AGENT_SHARE_BASE_URL: z.string().default(''),
+  AGENT_CUSTOMER_INVOICE_TYPES: z.string().default(''),
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
   DB_HOST: z.string().default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().positive().default(3306),

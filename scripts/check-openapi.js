@@ -8,6 +8,7 @@ const modules = {
   'src/modules/bookings.js': '/bookings',
   'src/modules/client.js': '/client',
   'src/modules/agency-agent.js': '/agent',
+  'src/modules/agent-bookings.js': '/agent',
   'src/modules/chauffeur.js': '/chauffeur',
   'src/modules/communication.js': '/communication',
   'src/modules/telnyx-webhook.js': '/communication/telnyx',
@@ -36,6 +37,7 @@ Object.assign(spec.paths,JSON.parse(fs.readFileSync('docs/operations-workspace-o
 Object.assign(spec.paths,JSON.parse(fs.readFileSync('docs/mobile-enhancements-openapi.json','utf8')).paths);
 for(const [path,methods] of Object.entries(JSON.parse(fs.readFileSync('docs/booking-finance-openapi.json','utf8')).paths))
   spec.paths[path]={...spec.paths[path],...methods};
+Object.assign(spec.paths,JSON.parse(fs.readFileSync('docs/agent-bookings-openapi.json','utf8')).paths);
 const documented = new Set();
 for (const [path, pathItem] of Object.entries(spec.paths)) {
   for (const method of ['get', 'post', 'put', 'patch', 'delete']) {

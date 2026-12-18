@@ -94,10 +94,16 @@ router.get(
         `SELECT COALESCE(SUM(ac.due_amount),0) AS dueAmount,
                 COALESCE(SUM(ac.paid_amount),0) AS paidAmount
            FROM agency_commissions ac
+           JOIN reservations r ON r.id=ac.reservation_id
+             AND r.status IN (1,2) AND r.deleted_at IS NULL
            JOIN reservation_details rd ON rd.id=ac.reservation_details_id
              AND rd.status=1 AND rd.deleted_at IS NULL
-          WHERE ac.agency_id=? AND ac.status=1 AND ac.deleted_at IS NULL`,
-        [request.auth.agencyId],
+          WHERE ac.agency_id=? AND ac.status=1 AND ac.deleted_at IS NULL
+            AND (r.created_by_agent_id=? OR
+              (r.created_by_agent_id IS NULL AND r.user_id=? AND EXISTS (
+                SELECT 1 FROM agents a WHERE a.id=? AND a.user_id=r.user_id
+                  AND a.agency_id=ac.agency_id AND a.deleted_at IS NULL)))`,
+        [request.auth.agencyId,request.auth.agentId,request.auth.userId,request.auth.agentId],
       ),
     ]);
     response.json({
@@ -245,11 +251,17 @@ router.get(
     const items = await query(
       `SELECT ac.id,ac.reservation_id AS reservationId,ac.commission_amount AS commissionAmount,ac.paid_amount AS paidAmount,ac.due_amount AS dueAmount,ac.commission_percentage AS commissionPercentage,ac.status,ac.created_at AS createdAt
          FROM agency_commissions ac
+         JOIN reservations r ON r.id=ac.reservation_id
+           AND r.status IN (1,2) AND r.deleted_at IS NULL
          JOIN reservation_details rd ON rd.id=ac.reservation_details_id
           AND rd.status=1 AND rd.deleted_at IS NULL
         WHERE ac.agency_id=? AND ac.status=1 AND ac.deleted_at IS NULL
+          AND (r.created_by_agent_id=? OR
+            (r.created_by_agent_id IS NULL AND r.user_id=? AND EXISTS (
+              SELECT 1 FROM agents a WHERE a.id=? AND a.user_id=r.user_id
+                AND a.agency_id=ac.agency_id AND a.deleted_at IS NULL)))
         ORDER BY ac.created_at DESC LIMIT 200`,
-      [request.auth.agencyId],
+      [request.auth.agencyId,request.auth.agentId,request.auth.userId,request.auth.agentId],
     );
     response.json({ items });
   }),

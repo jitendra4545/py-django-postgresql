@@ -15,6 +15,7 @@ import catalogRouter from './modules/catalog.js';
 import bookingRouter from './modules/bookings.js';
 import clientRouter from './modules/client.js';
 import agentRouter from './modules/agency-agent.js';
+import agentBookingsRouter from './modules/agent-bookings.js';
 import chauffeurRouter from './modules/chauffeur.js';
 import communicationRouter from './modules/communication.js';
 import telnyxWebhookRouter from './modules/telnyx-webhook.js';
@@ -27,6 +28,7 @@ import { createApiAuditMiddleware } from './middleware/api-audit.js';
 import { enqueueApiAuditLog } from './services/api-audit-log.js';
 
 const openapi = JSON.parse(readFileSync(new URL('../docs/openapi.json', import.meta.url), 'utf8'));
+Object.assign(openapi.paths,JSON.parse(readFileSync(new URL('../docs/agent-bookings-openapi.json',import.meta.url),'utf8')).paths);
 const operationsAddon=JSON.parse(readFileSync(new URL('../docs/operations-workspace-openapi.json',import.meta.url),'utf8'));
 Object.assign(openapi.paths,operationsAddon.paths);
 Object.assign(openapi.paths,JSON.parse(readFileSync(new URL('../docs/mobile-enhancements-openapi.json',import.meta.url),'utf8')).paths);
@@ -94,7 +96,8 @@ app.get('/datatrans/callback', (_request, response) => {
   response.type('html').send('<!doctype html><html lang="en"><meta charset="utf-8"><title>Drive Luxury payment</title><p>Return to the Drive Luxury app to check your payment status.</p></html>');
 });
 morgan.token('url',request=>{const value=request.originalUrl||request.url;
-  return value.split('?')[0]==='/reset-password'?'/reset-password':value;});
+  const path=value.split('?')[0];
+  return path==='/reset-password'||/\/agent\/(?:bookings|quotes|shared-booking)(?:\/|$)/.test(path)?path:value;});
 app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 app.use(rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: true, legacyHeaders: false }));
 
@@ -122,6 +125,7 @@ app.use(`${env.API_PREFIX}/auth`, rateLimit({ windowMs: 15 * 60_000, limit: 50 }
 app.use(`${env.API_PREFIX}/catalog`, catalogRouter);
 app.use(`${env.API_PREFIX}/bookings`, bookingRouter);
 app.use(`${env.API_PREFIX}/client`, clientRouter);
+app.use(`${env.API_PREFIX}/agent`, agentBookingsRouter);
 app.use(`${env.API_PREFIX}/agent`, agentRouter);
 app.use(`${env.API_PREFIX}/chauffeur`, chauffeurRouter);
 app.use(`${env.API_PREFIX}/communication/telnyx`, telnyxWebhookRouter);

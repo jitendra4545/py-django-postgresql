@@ -1,3 +1,11 @@
+# Agent Booking Management release 2.8.6
+
+Extends the uploaded release 2.8.5 with Phase 1 and Phase 2 Agent booking management, quotation history, rebooking, private document/invoice downloads, secure itinerary sharing and chauffeur SMS. Existing Client and Chauffeur API contracts are retained; the existing Agent booking list/draft scope is tightened. No new database tables or npm packages are required.
+
+**Start with [Agent Booking Management integration guide](docs/AGENT_BOOKING_MANAGEMENT_V2.8.6.md).** Use your existing v11 `.env`, run `npm ci`, `npm run db:client:verify`, `npm run syntax:check`, `npm run agent:selftest`, `npm test`, `npm start`. Review the staging checklist and configure customer invoice type values before rollout. Swagger merges the new operations at `/docs` and `/openapi.json`.
+
+---
+
 # Release v7: one draft, multiple same-service journeys
 
 Use the existing POST /api/v1/bookings/drafts, PUT /api/v1/bookings/drafts/{draftId}/details, POST /api/v1/bookings/drafts/{draftId}/quote, and POST /api/v1/bookings/drafts/{draftId}/checkout. Each leg may select its own vehicleClassId and optional vehicleId. One reservation and one PAY_NOW Datatrans payment cover all legs. Transfer and Chauffeur still require separate drafts/reservations. No new database migration; run npm run db:client:verify against the existing v7 schema. Production Telnyx values belong only in server environment variables. See docs/MULTI_JOURNEY.md.

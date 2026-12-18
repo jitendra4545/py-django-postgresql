@@ -1,0 +1,138 @@
+Drive Luxury 2.8.6 - Agent booking validation
+UTC 2026-12-17
+v22.16.0
+
+
+> drive-luxury-backend-r1@2.8.6 syntax:check
+> node scripts/check-syntax.js && node scripts/check-openapi.js && node scripts/check-client-api-contract.mjs
+
+Syntax OK: 175 JavaScript files
+OpenAPI coverage OK: 130 operations
+Client contract gate passed: original route declarations retained; authorized payment descriptions updated
+
+
+> drive-luxury-backend-r1@2.8.6 agent:selftest
+> node --experimental-test-module-mocks --test scripts/selftest-agent-bookings.mjs
+
+TAP version 13
+# (node:4393) ExperimentalWarning: Module mocking is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: positive IDs reject fractional, negative, and unsafe values
+ok 1 - positive IDs reject fractional, negative, and unsafe values
+  ---
+  duration_ms: 2.74948
+  type: 'test'
+  ...
+# Subtest: legacy passenger data never returns raw private payload or invented values
+ok 2 - legacy passenger data never returns raw private payload or invented values
+  ---
+  duration_ms: 0.83699
+  type: 'test'
+  ...
+# Subtest: admin location changes invalidate stale app coordinates
+ok 3 - admin location changes invalidate stale app coordinates
+  ---
+  duration_ms: 0.303792
+  type: 'test'
+  ...
+# Subtest: payment status is native-ledger based, not inferred from confirmation
+ok 4 - payment status is native-ledger based, not inferred from confirmation
+  ---
+  duration_ms: 0.139232
+  type: 'test'
+  ...
+# Subtest: multi-journey rebook preserves service selections but not prices, payment or physical assignment
+ok 5 - multi-journey rebook preserves service selections but not prices, payment or physical assignment
+  ---
+  duration_ms: 1.123374
+  type: 'test'
+  ...
+# Subtest: return reverses journey order, endpoints and stops with fresh dates
+ok 6 - return reverses journey order, endpoints and stops with fresh dates
+  ---
+  duration_ms: 0.819269
+  type: 'test'
+  ...
+# Subtest: copy validates future dates, rental end date, and chauffeur hours
+ok 7 - copy validates future dates, rental end date, and chauffeur hours
+  ---
+  duration_ms: 0.317385
+  type: 'test'
+  ...
+# Subtest: share signature, expiry, wrong secret, and tampering are validated
+ok 8 - share signature, expiry, wrong secret, and tampering are validated
+  ---
+  duration_ms: 1.017357
+  type: 'test'
+  ...
+# Subtest: rental driver mapper omits raw document paths and rejects generic documents
+ok 9 - rental driver mapper omits raw document paths and rejects generic documents
+  ---
+  duration_ms: 0.642348
+  type: 'test'
+  ...
+# Subtest: PDF has accurate cross-reference offsets, multiple pages, escaped content
+ok 10 - PDF has accurate cross-reference offsets, multiple pages, escaped content
+  ---
+  duration_ms: 3.399552
+  type: 'test'
+  ...
+# Subtest: list and count bind identical agency, agent, user and filter scope
+ok 11 - list and count bind identical agency, agent, user and filter scope
+  ---
+  duration_ms: 1.054648
+  type: 'test'
+  ...
+# Subtest: foreign booking denied before querying passenger or document information
+ok 12 - foreign booking denied before querying passenger or document information
+  ---
+  duration_ms: 0.875774
+  type: 'test'
+  ...
+# Subtest: complete booking view maps journeys and excludes provider payloads and internal costs
+ok 13 - complete booking view maps journeys and excludes provider payloads and internal costs
+  ---
+  duration_ms: 2.312274
+  type: 'test'
+  ...
+# Subtest: mobile and mirrored native driver events are deduplicated
+ok 14 - mobile and mirrored native driver events are deduplicated
+  ---
+  duration_ms: 0.493072
+  type: 'test'
+  ...
+# Subtest: route provider disabled fails explicitly and never invents a trace
+ok 15 - route provider disabled fails explicitly and never invents a trace
+  ---
+  duration_ms: 0.290731
+  type: 'test'
+  ...
+# Subtest: quote list scopes creator and agency; detail strips internal snapshot fields
+ok 16 - quote list scopes creator and agency; detail strips internal snapshot fields
+  ---
+  duration_ms: 0.446442
+  type: 'test'
+  ...
+# Subtest: new source contains no schema mutations and payment module remains unchanged by design
+ok 17 - new source contains no schema mutations and payment module remains unchanged by design
+  ---
+  duration_ms: 1.394827
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 173.674764
+
+PDF parser check (synthetic test document):
+Pages:           3
+Page size:       595 x 842 pts (A4)
+PDF version:     1.4
+Booking reference: TEST-ONLY
+
+Full npm dependency installation: BLOCKED (offline ENOTCACHED; online EAI_AGAIN DNS). Full Vitest suite, ESLint, live MySQL, Google, Telnyx, Datatrans and real HTTP integration NOT RUN.

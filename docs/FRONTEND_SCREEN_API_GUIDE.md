@@ -1,3 +1,5 @@
+> **2.8.6 Agent portal:** See [Agent Booking Management integration guide](AGENT_BOOKING_MANAGEMENT_V2.8.6.md) for the new Agent-only endpoints, response groups and UI flow. Existing Client and Chauffeur integration instructions below are retained.
+
 # Frontend screen-to-API integration guide
 
 This document describes which Release 1 API each Client, Agency Agent, and

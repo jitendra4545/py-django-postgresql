@@ -59,7 +59,8 @@ export const createApiAuditMiddleware = ({
       try {
         const durationMs = Math.round((performance.now() - startedAt) * 1000) / 1000;
         const status = aborted ? 499 : response.statusCode;
-        const incoming = isProtectedAuditPayload(rawPath)
+        const privateAgentBooking = /\/agent\/(?:bookings|quotes|shared-booking)(?:\/|$)/.test(rawPath);
+        const incoming = privateAgentBooking ? { _omitted: 'PRIVATE_AGENT_BOOKING' } : isProtectedAuditPayload(rawPath)
           ? { _omitted: 'SIGNED_WEBHOOK_PAYLOAD' }
           : /\/(?:chat|conversations|messages)(?:\/|$)/i.test(rawPath)
             ? { _omitted: 'PRIVATE_CHAT_CONTENT' }
@@ -72,7 +73,7 @@ export const createApiAuditMiddleware = ({
         const isPrivateCommunication = /\/(?:chat|conversations|messages)(?:\/|$)/i.test(rawPath);
         const outgoing = aborted || status === 204 || status === 304
           ? null
-          : isPrivateCommunication
+          : privateAgentBooking ? { _omitted: 'PRIVATE_AGENT_BOOKING' } : isPrivateCommunication
             ? { _omitted: 'PRIVATE_CHAT_CONTENT' }
             : safeAuditJson(responseBody, maxPayloadBytes);
         const errorCode = aborted ? 'CLIENT_DISCONNECTED' : outgoing?.error?.code;
@@ -86,7 +87,7 @@ export const createApiAuditMiddleware = ({
           accessLine: `${method} ${path} ${status} ${durationMs.toFixed(3)} ms`.slice(0, 800),
           statusCode: status,
           durationMs,
-          requestQuery: safeAuditJson(request.query, maxPayloadBytes),
+          requestQuery: privateAgentBooking ? { _omitted: 'PRIVATE_AGENT_BOOKING' } : safeAuditJson(request.query, maxPayloadBytes),
           requestBody: incoming,
           responseBody: outgoing,
           userId: Number.isSafeInteger(Number(request.auth?.userId))

@@ -1,0 +1,3210 @@
+{
+  "paths": {
+    "/agent/bookings": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "List authorized agent bookings",
+        "description": "Active customer assignment and matching agency are mandatory. Date filters match any active journey; list preview uses first active journey. Payment status uses native receipts.",
+        "operationId": "agentGetAgentBookings",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "perPage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 191
+            }
+          },
+          {
+            "name": "clientName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 191
+            }
+          },
+          {
+            "name": "serviceCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "TRANSFER",
+                "CHAUFFEUR",
+                "CAR_RENTAL",
+                "AIRPORT_VIP",
+                "CONCIERGE"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "bookingNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentStatus",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PAID",
+                "PARTIALLY_PAID",
+                "UNPAID",
+                "REVIEW_REQUIRED",
+                "NO_PAYMENT_REQUIRED",
+                "UNKNOWN"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "reservationNo": {
+                            "type": "string"
+                          },
+                          "serviceCode": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "paymentStatus": {
+                            "type": "string"
+                          },
+                          "currency": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "sourceChannel": {
+                            "type": "string"
+                          },
+                          "customerId": {
+                            "type": "integer"
+                          },
+                          "agencyId": {
+                            "type": "integer"
+                          },
+                          "customerName": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "passengerName": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "totalAmount": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "paidAmount": {
+                            "type": "number"
+                          },
+                          "journeyId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "journeyCount": {
+                            "type": "integer"
+                          },
+                          "pickupAddress": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "dropoffAddress": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "pickupDate": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "pickupTime": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "dropoffDate": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "dropoffTime": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "city": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "country": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "distanceKm": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "vehicleId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "vehicleClassId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "vehicleCategory": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "vehicleModel": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "vehicleImage": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "routePreviewPath": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "actions": {
+                            "type": "object",
+                            "properties": {
+                              "canRebook": {
+                                "type": "boolean"
+                              },
+                              "canBookReturn": {
+                                "type": "boolean"
+                              },
+                              "canShare": {
+                                "type": "boolean"
+                              },
+                              "canDownloadConfirmation": {
+                                "type": "boolean"
+                              },
+                              "canDownloadInvoice": {
+                                "type": "boolean"
+                              },
+                              "canSendChauffeurDetails": {
+                                "type": "boolean"
+                              },
+                              "canCancel": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Read complete agent booking",
+        "description": "Reads the native reservation, every active journey, customer, passenger, vehicles, chauffeurs, activity, finance and documents. Missing source fields are null; response is not cached.",
+        "operationId": "agentGetAgentBookingsReservationid",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "reservationNo": {
+                      "type": "string"
+                    },
+                    "serviceCode": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "paymentStatus": {
+                      "type": "string"
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "sourceChannel": {
+                      "type": "string"
+                    },
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "fullName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "email": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "phone": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "passenger": {
+                      "type": "object",
+                      "properties": {
+                        "fullName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "email": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "phone": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "passengerCount": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "luggageCount": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "BOOKING",
+                            "UNAVAILABLE"
+                          ]
+                        }
+                      }
+                    },
+                    "bookedFor": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "bookedBy": {
+                      "type": "object",
+                      "properties": {
+                        "agentId": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "email": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "phone": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "agencyName": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "agency": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "logo": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "referenceNumber": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "costCenter": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "billing": {
+                      "type": "object",
+                      "properties": {}
+                    },
+                    "notes": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "journeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "sequenceNo": {
+                            "type": "integer"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "pickup": {
+                            "type": "object",
+                            "properties": {
+                              "address": {
+                                "type": "string"
+                              },
+                              "countryId": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "cityId": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "city": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "country": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "latitude": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "longitude": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "placeId": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "date": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "date"
+                              },
+                              "time": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "timezone": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "nullable": true
+                          },
+                          "dropoff": {
+                            "type": "object",
+                            "properties": {
+                              "address": {
+                                "type": "string"
+                              },
+                              "countryId": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "cityId": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "city": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "country": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "latitude": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "longitude": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "placeId": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "date": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "date"
+                              },
+                              "time": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "timezone": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "nullable": true
+                          },
+                          "stops": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "address": {
+                                  "type": "string"
+                                },
+                                "countryId": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "city": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "distance": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "duration": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "sequenceNo": {
+                                  "type": "integer",
+                                  "nullable": true
+                                }
+                              }
+                            }
+                          },
+                          "passenger": {
+                            "type": "object",
+                            "properties": {
+                              "fullName": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "email": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "phone": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "passengerCount": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "luggageCount": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "BOOKING",
+                                  "UNAVAILABLE"
+                                ]
+                              }
+                            }
+                          },
+                          "vehicle": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "vehicleClassId": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "title": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "category": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "model": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "registrationNumber": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "imageUrl": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "passengerCapacity": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "luggageCapacity": {
+                                "type": "integer",
+                                "nullable": true
+                              }
+                            },
+                            "nullable": true
+                          },
+                          "vehicles": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "vehicleClassId": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "category": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "model": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "registrationNumber": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "imageUrl": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "passengerCapacity": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "luggageCapacity": {
+                                  "type": "integer",
+                                  "nullable": true
+                                }
+                              }
+                            }
+                          },
+                          "chauffeur": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer"
+                              },
+                              "nativeAssignmentId": {
+                                "type": "integer"
+                              },
+                              "fullName": {
+                                "type": "string"
+                              },
+                              "phone": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "photoUrl": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "roles": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "status": {
+                                "type": "string"
+                              }
+                            },
+                            "nullable": true
+                          },
+                          "chauffeurs": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "integer"
+                                },
+                                "nativeAssignmentId": {
+                                  "type": "integer"
+                                },
+                                "fullName": {
+                                  "type": "string"
+                                },
+                                "phone": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "photoUrl": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "roles": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "status": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          },
+                          "options": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "optionId": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "quantity": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "unitAmount": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "amount": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "basedOn": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "rateType": {
+                                  "type": "integer",
+                                  "nullable": true
+                                }
+                              }
+                            }
+                          },
+                          "insurance": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "title": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "amount": {
+                                  "type": "number",
+                                  "nullable": true
+                                }
+                              }
+                            }
+                          },
+                          "flight": {
+                            "type": "object",
+                            "properties": {
+                              "flightNumber": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "arrivalTime": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "departureTime": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "terminal": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "liveStatus": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "nullable": true
+                          },
+                          "notes": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "isHourly": {
+                            "type": "boolean"
+                          },
+                          "requestedHours": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "rentalDays": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "route": {
+                            "type": "object",
+                            "properties": {
+                              "distanceKm": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "durationMinutes": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "encodedPolyline": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "previewPath": {
+                                "type": "string"
+                              },
+                              "isHistoricalTrace": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "payment": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string"
+                        },
+                        "legacyPaymentStatus": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "paymentMethod": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "provider": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "transactionStatus": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "card": {
+                          "type": "object",
+                          "properties": {
+                            "brand": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "last4": {
+                              "type": "string",
+                              "nullable": true,
+                              "pattern": "^[0-9]{4}$"
+                            }
+                          },
+                          "nullable": true
+                        },
+                        "cardMetadataAvailable": {
+                          "type": "boolean"
+                        },
+                        "cardMetadataLookupAvailable": {
+                          "type": "boolean"
+                        },
+                        "cardMetadataPath": {
+                          "type": "string"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "subtotal": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "tax": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "total": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "paidAmount": {
+                          "type": "number"
+                        },
+                        "amountDue": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "sections": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {}
+                          }
+                        },
+                        "receipts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer"
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "paymentType": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "paidAt": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            }
+                          }
+                        },
+                        "transactions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer"
+                              },
+                              "provider": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "currency": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "activity": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "journeyId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "assignmentId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "date-time"
+                          },
+                          "actorUserId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "driverId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "location": {
+                            "type": "object",
+                            "properties": {
+                              "latitude": {
+                                "type": "number"
+                              },
+                              "longitude": {
+                                "type": "number"
+                              }
+                            },
+                            "nullable": true
+                          },
+                          "source": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "rentalDrivers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "index": {
+                            "type": "integer"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "fullName": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "phone": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "age": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "verifiedDriver": {
+                            "type": "boolean"
+                          },
+                          "documents": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "integer"
+                                },
+                                "category": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "mimeType": {
+                                  "type": "string"
+                                },
+                                "size": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "expiresAt": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "createdAt": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "driverIndex": {
+                                  "type": "integer",
+                                  "nullable": true
+                                },
+                                "downloadPath": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "actions": {
+                      "type": "object",
+                      "properties": {
+                        "canRebook": {
+                          "type": "boolean"
+                        },
+                        "canBookReturn": {
+                          "type": "boolean"
+                        },
+                        "canShare": {
+                          "type": "boolean"
+                        },
+                        "canDownloadConfirmation": {
+                          "type": "boolean"
+                        },
+                        "canDownloadInvoice": {
+                          "type": "boolean"
+                        },
+                        "canSendChauffeurDetails": {
+                          "type": "boolean"
+                        },
+                        "canCancel": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "trackingPath": {
+                      "type": "string"
+                    },
+                    "documentsPath": {
+                      "type": "string"
+                    },
+                    "documents": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer"
+                              },
+                              "category": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "mimeType": {
+                                "type": "string"
+                              },
+                              "size": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "expiresAt": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "driverIndex": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "downloadPath": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "invoices": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer"
+                              },
+                              "invoiceNumber": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "paymentStatus": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "issuedAt": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "invoiceType": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "lineCount": {
+                                "type": "integer"
+                              },
+                              "subtotal": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "tax": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "total": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "currency": {
+                                "type": "string"
+                              },
+                              "downloadAvailable": {
+                                "type": "boolean"
+                              },
+                              "downloadMode": {
+                                "type": "string",
+                                "enum": [
+                                  "ORIGINAL_PRIVATE_PDF",
+                                  "RECORDED_COPY"
+                                ]
+                              },
+                              "downloadPath": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "invoiceAccessConfigured": {
+                          "type": "boolean"
+                        },
+                        "confirmationPath": {
+                          "type": "string"
+                        },
+                        "confirmationAvailable": {
+                          "type": "boolean"
+                        },
+                        "invoiceAvailable": {
+                          "type": "boolean"
+                        },
+                        "rentalDriverDocuments": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string"
+                            },
+                            "unmappedLegacyFilesAreNotExposed": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/payment-method": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Retrieve masked payment metadata",
+        "description": "Read-only verified Datatrans lookup for a paid transaction. Returns only brand and last four digits when available.",
+        "operationId": "agentGetAgentBookingsReservationidPaymentMethod",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "card": {
+                      "type": "object",
+                      "properties": {
+                        "brand": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "last4": {
+                          "type": "string",
+                          "nullable": true,
+                          "pattern": "^[0-9]{4}$"
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "available": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/tracking": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Read active chauffeur tracking",
+        "description": "Reuses existing tracking read service with strict roster scope. Completed or cancelled bookings do not expose active GPS.",
+        "operationId": "agentGetAgentBookingsReservationidTracking",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/activity": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Read mobile and native booking timeline",
+        "description": "Combines latest 1000 rows per source, suppressing mirrored driver events and internal notes.",
+        "operationId": "agentGetAgentBookingsReservationidActivity",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "journeyId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "assignmentId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "date-time"
+                          },
+                          "actorUserId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "driverId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "location": {
+                            "type": "object",
+                            "properties": {
+                              "latitude": {
+                                "type": "number"
+                              },
+                              "longitude": {
+                                "type": "number"
+                              }
+                            },
+                            "nullable": true
+                          },
+                          "source": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "limitPerSource": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/journeys/{journeyId}/route": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Preview journey route",
+        "description": "Google Routes on demand; not the historical driven trace. May return 503 when provider is disabled or unavailable.",
+        "operationId": "agentGetAgentBookingsReservationidJourneysJourneyidRoute",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "journeyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "distanceKm": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "durationMinutes": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "encodedPolyline": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "previewPath": {
+                      "type": "string"
+                    },
+                    "isHistoricalTrace": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/documents": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "List private booking documents and customer invoices",
+        "description": "Only eligible booking-linked documents and configured customer invoice types. Original invoice PDF preferred.",
+        "operationId": "agentGetAgentBookingsReservationidDocuments",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "mimeType": {
+                            "type": "string"
+                          },
+                          "size": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "driverIndex": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "downloadPath": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "invoices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "invoiceNumber": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "paymentStatus": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "issuedAt": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "invoiceType": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "lineCount": {
+                            "type": "integer"
+                          },
+                          "subtotal": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "tax": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "total": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "currency": {
+                            "type": "string"
+                          },
+                          "downloadAvailable": {
+                            "type": "boolean"
+                          },
+                          "downloadMode": {
+                            "type": "string",
+                            "enum": [
+                              "ORIGINAL_PRIVATE_PDF",
+                              "RECORDED_COPY"
+                            ]
+                          },
+                          "downloadPath": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "invoiceAccessConfigured": {
+                      "type": "boolean"
+                    },
+                    "confirmationPath": {
+                      "type": "string"
+                    },
+                    "confirmationAvailable": {
+                      "type": "boolean"
+                    },
+                    "invoiceAvailable": {
+                      "type": "boolean"
+                    },
+                    "rentalDriverDocuments": {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "type": "string"
+                        },
+                        "unmappedLegacyFilesAreNotExposed": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/documents/{documentId}/download": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Download booking-linked private document",
+        "description": "Access is rechecked. Local download or short-lived private object storage redirect.",
+        "operationId": "agentGetAgentBookingsReservationidDocumentsDocumentidDownload",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          },
+          "302": {
+            "description": "Short-lived private storage redirect"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/confirmation": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Download booking confirmation PDF",
+        "description": "Requires paid non-cancelled booking; generates a paginated confirmation from current native data, not a tax invoice.",
+        "operationId": "agentGetAgentBookingsReservationidConfirmation",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/invoices/{invoiceId}/download": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Download existing customer invoice",
+        "description": "Requires configured customer invoice type. Original linked private PDF or explicitly labelled recorded invoice copy; no new invoice issued.",
+        "operationId": "agentGetAgentBookingsReservationidInvoicesInvoiceidDownload",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "invoiceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          },
+          "302": {
+            "description": "Short-lived private storage redirect"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/rebook": {
+      "post": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Create fresh editable draft from booking",
+        "description": "Provide one future schedule per journey in original order. No prior vehicle assignment, price, coupon or payment copied. Review passenger, class, insurance and options, then run existing quote and PAY_NOW checkout.",
+        "operationId": "agentPostAgentBookingsReservationidRebook",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "draftId": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "serviceCode": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "$ref": "#/components/schemas/BookingDetails"
+                    },
+                    "requiresFreshQuote": {
+                      "type": "boolean"
+                    },
+                    "requiresPassengerReview": {
+                      "type": "boolean"
+                    },
+                    "requiresInsuranceReview": {
+                      "type": "boolean"
+                    },
+                    "next": {
+                      "type": "object",
+                      "properties": {
+                        "edit": {
+                          "type": "string"
+                        },
+                        "quote": {
+                          "type": "string"
+                        },
+                        "checkout": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "journeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "startAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "endAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "requestedHours": {
+                          "type": "integer",
+                          "minimum": 2,
+                          "maximum": 720
+                        }
+                      },
+                      "required": [
+                        "startAt"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 20
+                  }
+                },
+                "required": [
+                  "journeys"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/book-return": {
+      "post": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Create reverse transfer draft",
+        "description": "Transfer only. Reverses journey order, intermediate stops and pickup/drop-off. Provide future schedules in new order. Fresh quote required.",
+        "operationId": "agentPostAgentBookingsReservationidBookReturn",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "draftId": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "serviceCode": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "$ref": "#/components/schemas/BookingDetails"
+                    },
+                    "requiresFreshQuote": {
+                      "type": "boolean"
+                    },
+                    "requiresPassengerReview": {
+                      "type": "boolean"
+                    },
+                    "requiresInsuranceReview": {
+                      "type": "boolean"
+                    },
+                    "next": {
+                      "type": "object",
+                      "properties": {
+                        "edit": {
+                          "type": "string"
+                        },
+                        "quote": {
+                          "type": "string"
+                        },
+                        "checkout": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "journeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "startAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "endAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "requestedHours": {
+                          "type": "integer",
+                          "minimum": 2,
+                          "maximum": 720
+                        }
+                      },
+                      "required": [
+                        "startAt"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 20
+                  }
+                },
+                "required": [
+                  "journeys"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/share": {
+      "post": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Create private itinerary link",
+        "description": "Stateless signed one-hour capability; current issuing-agent membership rechecked on redemption. No contact, payment, GPS or documents shared.",
+        "operationId": "agentPostAgentBookingsReservationidShare",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "shareUrl": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "expiresInSeconds": {
+                      "type": "integer"
+                    },
+                    "scope": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/bookings/{reservationId}/send-chauffeur-details": {
+      "post": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Send assigned chauffeur details to recorded guest",
+        "description": "Active booking and journey only, Telnyx configured. Requires idempotency key; 2-minute booking journey cooldown. Acceptance is not delivery confirmation.",
+        "operationId": "agentPostAgentBookingsReservationidSendChauffeurDetails",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "messageId": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "journeyId": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "journeyId": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "chauffeurId": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "journeyId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/quotes": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "List agent-owned quotation history",
+        "description": "Current agent-owned drafts and active roster only. Immutable quote snapshots; statuses derive from latest draft and validity.",
+        "operationId": "agentGetAgentQuotes",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "perPage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 191
+            }
+          },
+          {
+            "name": "clientName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 191
+            }
+          },
+          {
+            "name": "serviceCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "TRANSFER",
+                "CHAUFFEUR",
+                "CAR_RENTAL",
+                "AIRPORT_VIP",
+                "CONCIERGE"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "quoteNumber",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "EXPIRED",
+                "SUPERSEDED",
+                "CONVERTED",
+                "CANCELLED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "quoteId": {
+                            "type": "integer"
+                          },
+                          "quoteNumber": {
+                            "type": "string"
+                          },
+                          "draftId": {
+                            "type": "integer"
+                          },
+                          "customerId": {
+                            "type": "integer"
+                          },
+                          "customerName": {
+                            "type": "string"
+                          },
+                          "serviceCode": {
+                            "type": "string"
+                          },
+                          "currency": {
+                            "type": "string"
+                          },
+                          "totalAmount": {
+                            "type": "number"
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "validUntil": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "reservationId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "journeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {}
+                            }
+                          },
+                          "actions": {
+                            "type": "object",
+                            "properties": {
+                              "canContinue": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/quotes/{quoteId}": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Read authorized quotation snapshot",
+        "description": "Safe price and journey summary. Internal native pricing payload is not exposed.",
+        "operationId": "agentGetAgentQuotesQuoteid",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "quoteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "quoteId": {
+                      "type": "integer"
+                    },
+                    "quoteNumber": {
+                      "type": "string"
+                    },
+                    "draftId": {
+                      "type": "integer"
+                    },
+                    "customerId": {
+                      "type": "integer"
+                    },
+                    "customerName": {
+                      "type": "string"
+                    },
+                    "serviceCode": {
+                      "type": "string"
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "totalAmount": {
+                      "type": "number"
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "validUntil": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "reservationId": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "journeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {}
+                      }
+                    },
+                    "actions": {
+                      "type": "object",
+                      "properties": {
+                        "canContinue": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Agent role required or unauthorized"
+          }
+        }
+      }
+    },
+    "/agent/shared-booking": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Open shared itinerary landing page",
+        "description": "Public page; capability in URL fragment is redeemed via POST.",
+        "operationId": "agentGetAgentSharedBooking",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          }
+        }
+      }
+    },
+    "/agent/shared-booking.js": {
+      "get": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Shared itinerary page script",
+        "description": "First-party script for private itinerary redemption.",
+        "operationId": "agentGetAgentSharedBooking.Js",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          }
+        }
+      }
+    },
+    "/agent/shared-booking/redeem": {
+      "post": {
+        "tags": [
+          "Agent Booking Management"
+        ],
+        "summary": "Redeem a limited itinerary share token",
+        "description": "Public, rate limited. Expiry, signature and issuing agent roster validated. No passenger contacts, documents, financial or GPS details.",
+        "operationId": "agentPostAgentSharedBookingRedeem",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reservationNo": {
+                      "type": "string"
+                    },
+                    "serviceCode": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "journeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sequenceNo": {
+                            "type": "integer"
+                          },
+                          "pickup": {
+                            "type": "object",
+                            "properties": {
+                              "address": {
+                                "type": "string"
+                              },
+                              "countryId": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "cityId": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "city": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "country": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "latitude": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "longitude": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "placeId": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "date": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "date"
+                              },
+                              "time": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "timezone": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "nullable": true
+                          },
+                          "dropoff": {
+                            "type": "object",
+                            "properties": {
+                              "address": {
+                                "type": "string"
+                              },
+                              "countryId": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "cityId": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "city": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "country": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "latitude": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "longitude": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "placeId": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "date": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "date"
+                              },
+                              "time": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "timezone": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "nullable": true
+                          },
+                          "vehicleCategory": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing idempotency key"
+          },
+          "404": {
+            "description": "Not found or outside authorized roster"
+          },
+          "409": {
+            "description": "Action unavailable or reconciliation required"
+          },
+          "422": {
+            "description": "Validation failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Provider or configuration unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

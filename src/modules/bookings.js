@@ -88,7 +88,7 @@ const legSchema = z.object({
   requestedHours: z.number().int().min(2).max(720).optional(),
   notes: z.string().max(1000).optional(),
 });
-const detailsSchema = z.object({
+export const detailsSchema = z.object({
   vehicleClassId: z.number().int().positive().optional(),
   vehicleId: z.number().int().positive().optional(),
   // Included half coverage stays selected. BOTH sums the configured HALF and
@@ -362,9 +362,14 @@ router.get(
     }
     if (request.auth.role === ROLES.AGENCY_AGENT) {
       clauses.push(
-        `r.customer_id IN (SELECT customer_id FROM app_agent_customer_assignments WHERE agent_id = ? AND status = 'ACTIVE')`,
+        `r.agency_id=? AND EXISTS (SELECT 1 FROM app_agent_customer_assignments ac
+          JOIN customers c ON c.id=ac.customer_id AND c.deleted_at IS NULL
+          JOIN agents a ON a.id=ac.agent_id AND a.deleted_at IS NULL
+          WHERE ac.customer_id=r.customer_id AND ac.agent_id=? AND ac.agency_id=r.agency_id
+            AND ac.status='ACTIVE' AND a.agency_id=r.agency_id
+            AND (c.agency_id IS NULL OR c.agency_id=r.agency_id))`,
       );
-      params.push(request.auth.agentId);
+      params.push(request.auth.agencyId,request.auth.agentId);
     }
     // No status filter means ALL customer bookings, including PAY_LATER and
     // payment failures. Optional UNPAID/UPCOMING tabs also include them.

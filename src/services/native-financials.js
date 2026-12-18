@@ -9,13 +9,18 @@ export async function syncNativeCommissions(connection, reservationId, actorUser
     JOIN reservation_costs c ON c.reservation_details_id=d.id AND c.status=1
     JOIN agencies a ON a.id=r.agency_id AND a.deleted_at IS NULL
     WHERE r.id=? AND r.deleted_at IS NULL ORDER BY d.id,c.id FOR UPDATE`,[reservationId]);
+  // A leg must have one active fare. Updating the same commission twice from
+  // duplicate cost rows can silently select the wrong amount.
+  const seenDetails=new Set();
   for(const row of rows){
+    if(seenDetails.has(row.id))throw new AppError(409,'COMMISSION_REVIEW_REQUIRED','Multiple active costs for a journey need operations review');
+    seenDetails.add(row.id);
     const [existing]=await connection.execute(`SELECT * FROM agency_commissions
       WHERE reservation_details_id=? AND status=1 AND deleted_at IS NULL ORDER BY id DESC FOR UPDATE`,[row.id]);
-    // Preserve staff overrides and recorded payments. Retire duplicate active
-    // history only when it has neither a custom override nor paid money.
-    if(existing.some(x=>Number(x.is_custom_updated)===1))continue;
     if(existing.length>1)throw new AppError(409,'COMMISSION_REVIEW_REQUIRED','Multiple active commission records need operations review');
+    // Admin overrides own the amount. A subsequent app booking edit must not
+    // replace the override or erase an agency payment.
+    if(Number(existing[0]?.is_custom_updated)===1)continue;
     const amount=rounded(Decimal.max(0,new Decimal(row.base_rate).minus(row.discount??0)).times(row.commission??0).div(100));
     if(existing[0]){
       await connection.execute(`UPDATE agency_commissions SET agency_id=?,commission_amount=?,
