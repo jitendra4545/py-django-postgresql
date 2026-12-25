@@ -40,7 +40,8 @@
     "test:rental-catalog": "node scripts/test-rental-catalog.mjs",
     "email:check": "node scripts/check-password-reset-email.mjs",
     "test:booking-finance": "node scripts/test-booking-finance.mjs",
-    "agent:selftest": "node --experimental-test-module-mocks --test scripts/selftest-agent-bookings.mjs"
+    "agent:selftest": "node --experimental-test-module-mocks --test scripts/selftest-agent-bookings.mjs",
+    "client:booking-details:selftest": "node --experimental-test-module-mocks --test scripts/selftest-client-booking-details.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.891.0",

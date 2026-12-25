@@ -5,7 +5,8 @@ import { one, query } from '../db/pool.js';
 import { env } from '../config/env.js';
 import { AppError, notFound } from '../common/errors.js';
 import { localFilePath, signedDownloadUrl } from './storage.js';
-import { getAgentBookingHeader } from './agent-booking-view.js';
+import { ROLES } from '../config/constants.js';
+import { getDetailedBookingHeader, detailedBookingPath } from './agent-booking-view.js';
 import { rentalDocumentCategory, text, money } from './agent-booking-policy.js';
 import { makeAgentPdf } from './agent-pdf.js';
 
@@ -19,20 +20,24 @@ const documentKind=(category,service)=>{
 };
 // Never list raw native file paths, unclassified uploads, expense receipts or internal documents.
 const documentRows=async (id,ownerUserId,agentUserId,agencyId)=>query(`SELECT DISTINCT COALESCE(f.mobile_document_id,f.id) AS id,f.mobile_category AS category,COALESCE(f.mobile_original_name,f.file_org_name) AS name,f.mobile_expires_at AS expiresAt,m.disk AS disk,m.path AS storageKey,m.mime_type AS mimeType,m.size AS size,f.created_at AS createdAt FROM reservation_files rf JOIN file_managers f ON f.id=rf.mobile_file_manager_id JOIN media_files m ON m.id=f.mobile_media_file_id WHERE rf.reservation_id=? AND rf.status=1 AND f.deleted_at IS NULL AND f.mobile_visibility='PRIVATE' AND (f.mobile_expires_at IS NULL OR f.mobile_expires_at>NOW()) AND (f.created_by=? OR f.created_by=? OR EXISTS (SELECT 1 FROM users uploader WHERE uploader.id=f.created_by AND uploader.role IN (1,2)) OR EXISTS (SELECT 1 FROM agents uploaderAgent WHERE uploaderAgent.user_id=f.created_by AND uploaderAgent.agency_id=? AND uploaderAgent.deleted_at IS NULL)) ORDER BY id`,[id,ownerUserId??0,agentUserId,agencyId]);
-export async function agentDocumentList(auth,id){
-  const header=await getAgentBookingHeader(auth,id);
+const clientDocumentRows=async(id,userId)=>query(`SELECT DISTINCT COALESCE(f.mobile_document_id,f.id) AS id,f.mobile_category AS category,COALESCE(f.mobile_original_name,f.file_org_name) AS name,f.mobile_expires_at AS expiresAt,m.disk AS disk,m.path AS storageKey,m.mime_type AS mimeType,m.size AS size,f.created_at AS createdAt FROM reservation_files rf JOIN file_managers f ON f.id=rf.mobile_file_manager_id JOIN media_files m ON m.id=f.mobile_media_file_id WHERE rf.reservation_id=? AND rf.status=1 AND f.deleted_at IS NULL AND f.mobile_visibility='PRIVATE' AND (f.mobile_expires_at IS NULL OR f.mobile_expires_at>NOW()) AND (f.created_by=? OR EXISTS (SELECT 1 FROM users uploader WHERE uploader.id=f.created_by AND uploader.role IN (1,2))) ORDER BY id`,[id,userId]);
+async function authorizedDocumentRows(auth,id,header){
+  if(auth.role===ROLES.CLIENT)return clientDocumentRows(id,auth.userId);
   const customer=await one('SELECT user_id AS userId FROM customers WHERE id=? AND deleted_at IS NULL',[header.customerId]);
-  const rows=await documentRows(id,customer?.userId,auth.userId,auth.agencyId);
-  const items=rows.filter(r=>documentKind(r.category,header.serviceCode)&&allowedMime.has(r.mimeType)).map(r=>({id:r.id,category:r.category,name:text(r.name,191),mimeType:r.mimeType,size:r.size,expiresAt:r.expiresAt,createdAt:r.createdAt,driverIndex:rentalDocumentCategory(r.category)?Number(String(r.category).split(':')[1]??1):null,downloadPath:`/agent/bookings/${id}/documents/${r.id}/download`}));
+  return documentRows(id,customer?.userId,auth.userId,auth.agencyId);
+}
+export async function agentDocumentList(auth,id){
+  const header=await getDetailedBookingHeader(auth,id);
+  const rows=await authorizedDocumentRows(auth,id,header);
+  const items=rows.filter(r=>documentKind(r.category,header.serviceCode)&&allowedMime.has(r.mimeType)).map(r=>({id:r.id,category:r.category,name:text(r.name,191),mimeType:r.mimeType,size:r.size,expiresAt:r.expiresAt,createdAt:r.createdAt,driverIndex:rentalDocumentCategory(r.category)?Number(String(r.category).split(':')[1]??1):null,downloadPath:`${detailedBookingPath(auth,id)}/documents/${r.id}/download`}));
   const types=invoiceTypes();
   const originalFor=invoiceId=>rows.some(d=>String(d.category).toUpperCase()===`INVOICE:${invoiceId}`&&d.mimeType==='application/pdf');
   const invoices=types.length?await query(`SELECT i.id,i.invoice_id AS invoiceNumber,i.payment_status AS paymentStatus,i.created_at AS issuedAt,i.invoice_type AS invoiceType,COUNT(d.id) AS lineCount,SUM(d.price) AS subtotal,SUM(d.tax_amount) AS tax,SUM(d.total_price) AS total FROM reservation_invoices i LEFT JOIN reservation_invoice_details d ON d.reservation_invoice_id=i.id WHERE i.reservation_id=? AND CAST(i.invoice_type AS CHAR) IN (${types.map(()=>'?').join(',')}) GROUP BY i.id,i.invoice_id,i.payment_status,i.created_at,i.invoice_type ORDER BY i.id DESC`,[id,...types]):[];
-  return {items,invoices:invoices.map(i=>({...i,currency:header.currency,downloadAvailable:!!i.invoiceNumber&&(originalFor(i.id)||Number(i.lineCount)>0),downloadMode:originalFor(i.id)?'ORIGINAL_PRIVATE_PDF':'RECORDED_COPY',downloadPath:`/agent/bookings/${id}/invoices/${i.id}/download`})),invoiceAccessConfigured:types.length>0,confirmationPath:`/agent/bookings/${id}/confirmation`,rentalDriverDocuments:{source:'BOOKING_LINKED_PRIVATE_DOCUMENTS',unmappedLegacyFilesAreNotExposed:true}};
+  return {items,invoices:invoices.map(i=>({...i,currency:header.currency,downloadAvailable:!!i.invoiceNumber&&(originalFor(i.id)||Number(i.lineCount)>0),downloadMode:originalFor(i.id)?'ORIGINAL_PRIVATE_PDF':'RECORDED_COPY',downloadPath:`${detailedBookingPath(auth,id)}/invoices/${i.id}/download`})),invoiceAccessConfigured:types.length>0,confirmationPath:`${detailedBookingPath(auth,id)}/confirmation`,rentalDriverDocuments:{source:'BOOKING_LINKED_PRIVATE_DOCUMENTS',unmappedLegacyFilesAreNotExposed:true}};
 }
 export async function downloadAgentDocument(auth,id,documentId,response){
-  const header=await getAgentBookingHeader(auth,id);
-  const customer=await one('SELECT user_id AS userId FROM customers WHERE id=? AND deleted_at IS NULL',[header.customerId]);
-  const rows=await documentRows(id,customer?.userId,auth.userId,auth.agencyId);
+  const header=await getDetailedBookingHeader(auth,id);
+  const rows=await authorizedDocumentRows(auth,id,header);
   const matches=rows.filter(r=>Number(r.id)===documentId&&documentKind(r.category,header.serviceCode)&&allowedMime.has(r.mimeType));
   if(matches.length!==1)throw notFound('Booking document not found');
   return streamPrivateDocument(matches[0],response,`booking-${id}-document-${documentId}`);
@@ -57,12 +62,11 @@ export function confirmationPdf(view){
   return makeAgentPdf('Booking confirmation',lines);
 }
 export async function downloadAgentInvoice(auth,id,invoiceId,response){
-  const header=await getAgentBookingHeader(auth,id),types=invoiceTypes();
+  const header=await getDetailedBookingHeader(auth,id),types=invoiceTypes();
   if(!types.length)throw new AppError(503,'CUSTOMER_INVOICE_TYPES_NOT_CONFIGURED','Customer invoice types have not been configured');
   const invoice=await one(`SELECT id,invoice_id AS invoiceNumber,created_at AS issuedAt FROM reservation_invoices WHERE id=? AND reservation_id=? AND CAST(invoice_type AS CHAR) IN (${types.map(()=>'?').join(',')})`,[invoiceId,id,...types]);
   if(!invoice?.invoiceNumber)throw notFound('Customer invoice not found');
-  const customer=await one('SELECT user_id AS userId FROM customers WHERE id=? AND deleted_at IS NULL',[header.customerId]);
-  const documents=await documentRows(id,customer?.userId,auth.userId,auth.agencyId);
+  const documents=await authorizedDocumentRows(auth,id,header);
   const original=documents.filter(d=>String(d.category).toUpperCase()===`INVOICE:${invoiceId}`&&d.mimeType==='application/pdf');
   if(original.length===1)return streamPrivateDocument(original[0],response,`booking-${id}-invoice-${invoiceId}`);
   if(original.length>1)throw new AppError(409,'INVOICE_DOCUMENT_AMBIGUOUS','Multiple original invoice files need operations review');

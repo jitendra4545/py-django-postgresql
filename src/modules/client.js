@@ -1,4 +1,11 @@
 import { nativeServiceCodeSql, nativeLifecycleSql } from '../services/legacy-reservation-adapter.js';
+import rateLimit from 'express-rate-limit';
+import { notFound } from '../common/errors.js';
+import { positiveId } from '../services/agent-booking-policy.js';
+import { loadClientBooking, agentRoutePreview, getClientBookingHeader, loadAgentActivity, clientActivity } from '../services/agent-booking-view.js';
+import { loadCustomerBookingDetails } from '../services/client-booking-details.js';
+import { agentDocumentList, downloadAgentDocument, downloadAgentInvoice, confirmationPdf } from '../services/agent-booking-documents.js';
+import { agentPaymentMethod } from '../services/agent-payment-method.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../common/async-handler.js';
@@ -146,4 +153,36 @@ router.get(
   }),
 );
 
+// Every route uses the router's CLIENT-only authentication and a fresh
+// owner-scoped header before reading any journey, payment or private document.
+const detailRate=rateLimit({windowMs:60_000,limit:10,standardHeaders:true,legacyHeaders:false});
+const privateResponse=(_req,res,next)=>{res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'});next();};
+const idOf=req=>positiveId(req.params.reservationId);
+router.get('/bookings/:reservationId/activity',privateResponse,asyncHandler(async(req,res)=>{
+  const id=idOf(req);
+  await getClientBookingHeader(req.auth,id);
+  res.json({items:clientActivity(await loadAgentActivity(id)),limitPerSource:1000});
+}));
+router.get('/bookings/:reservationId/journeys/:journeyId/route',privateResponse,detailRate,asyncHandler(async(req,res)=>{
+  const view=await loadClientBooking(req.auth,idOf(req));
+  const journey=view.journeys.find(j=>Number(j.id)===positiveId(req.params.journeyId));
+  if(!journey)throw notFound('Journey not found');
+  res.json(await agentRoutePreview(journey));
+}));
+router.get('/bookings/:reservationId/payment-method',privateResponse,detailRate,asyncHandler(async(req,res)=>{
+  res.json(await agentPaymentMethod(req.auth,idOf(req)));
+}));
+router.get('/bookings/:reservationId/documents',privateResponse,asyncHandler(async(req,res)=>{
+  res.json(await agentDocumentList(req.auth,idOf(req)));
+}));
+router.get('/bookings/:reservationId/documents/:documentId/download',privateResponse,asyncHandler(async(req,res)=>{
+  return downloadAgentDocument(req.auth,idOf(req),positiveId(req.params.documentId),res);
+}));
+router.get('/bookings/:reservationId/confirmation',privateResponse,asyncHandler(async(req,res)=>{
+  const view=await loadCustomerBookingDetails(req.auth,idOf(req));
+  res.set({'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="booking-${view.id}-confirmation.pdf"`}).send(confirmationPdf(view));
+}));
+router.get('/bookings/:reservationId/invoices/:invoiceId/download',privateResponse,asyncHandler(async(req,res)=>{
+  return downloadAgentInvoice(req.auth,idOf(req),positiveId(req.params.invoiceId),res);
+}));
 export default router;

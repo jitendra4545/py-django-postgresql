@@ -28,6 +28,7 @@ import {
   createLegacyReservation,
   draftFingerprint,
 } from '../services/booking-service.js';
+import { loadCustomerBookingDetails } from '../services/client-booking-details.js';
 import { loadBookingView } from '../services/booking-view.js';
 import { createPaymentIntent } from '../services/payment-provider.js';
 import {assertNativePaymentBalance} from '../services/native-financials.js';
@@ -449,8 +450,11 @@ router.get(
 router.get(
   '/:reservationId',
   asyncHandler(async (request, response) => {
+    response.set('Cache-Control', 'private, no-store');
+    if (request.auth.role === ROLES.CLIENT) {
+      return response.json(await loadCustomerBookingDetails(request.auth, request.params.reservationId));
+    }
     await getReservationForAccess(request.auth, request.params.reservationId);
-    response.set('Cache-Control', 'no-store');
     response.json(await loadBookingView(request.params.reservationId));
   }),
 );

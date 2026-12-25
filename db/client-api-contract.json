@@ -21,6 +21,34 @@
       [
         "GET",
         "/bookings/:reservationId/receipt"
+      ],
+      [
+        "GET",
+        "/bookings/:reservationId/activity"
+      ],
+      [
+        "GET",
+        "/bookings/:reservationId/journeys/:journeyId/route"
+      ],
+      [
+        "GET",
+        "/bookings/:reservationId/payment-method"
+      ],
+      [
+        "GET",
+        "/bookings/:reservationId/documents"
+      ],
+      [
+        "GET",
+        "/bookings/:reservationId/documents/:documentId/download"
+      ],
+      [
+        "GET",
+        "/bookings/:reservationId/confirmation"
+      ],
+      [
+        "GET",
+        "/bookings/:reservationId/invoices/:invoiceId/download"
       ]
     ],
     "src/modules/agency-agent.js": [
@@ -432,5 +460,5 @@
       ]
     ]
   },
-  "openapi_sha256": "0b500a8257d34178606d88e181c8e44eedc0144d111d6450b450f345a8c85823"
+  "openapi_sha256": "b8bc096adc494517cf5730ee867d72086742d570bec518733344617b10ada2b3"
 }

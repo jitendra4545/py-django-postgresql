@@ -109,3 +109,7 @@ npm run availability:diagnose -- --country-id 1 --service-code CHAUFFEUR \
 ```
 
 Use the same country, city and dates as the website. This compares candidate IDs; the website's final route-dependent fare display gate is explained in the report.
+
+## Release v13: enhanced customer booking details
+
+The existing `GET /api/v1/bookings/:reservationId` returns additive detailed journey, passenger, vehicle, chauffeur, pricing, document and action fields for authenticated customers. See [customer booking details](docs/RELEASE_V13_CUSTOMER_BOOKING_DETAILS.md) for the contract, supporting APIs and staging checks.

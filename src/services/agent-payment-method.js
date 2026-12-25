@@ -1,9 +1,10 @@
 import { query } from '../db/pool.js';
+import { ROLES } from '../config/constants.js';
 import { env } from '../config/env.js';
 import { AppError } from '../common/errors.js';
 import { retrievePaymentIntent, toMinorUnits, isDatatransReference } from './payment-provider.js';
 import { parsePaymentPayload } from './booking-payment-policy.js';
-import { getAgentBookingHeader } from './agent-booking-view.js';
+import { getDetailedBookingHeader } from './agent-booking-view.js';
 const brands={VIS:'Visa',ECA:'Mastercard',AMX:'American Express',DIN:'Diners Club',DIS:'Discover',JCB:'JCB',CUP:'UnionPay',ELO:'Elo'};
 // Only the last four digits of an already masked number are allowed out.
 // Never return an alias, PAN, expiry date, raw attempt, or receipt URL.
@@ -14,8 +15,9 @@ export function maskedCard(method,card){
   return brand||last4?{brand,last4}:null;
 }
 export async function agentPaymentMethod(auth,id){
-  const booking=await getAgentBookingHeader(auth,id);
-  const rows=await query("SELECT id,provider_reference,provider_payload,amount,currency,status FROM app_payment_transactions WHERE reservation_id=? AND provider='datatrans' AND status='PAID' AND provider_reference IS NOT NULL ORDER BY id DESC LIMIT 1",[id]);
+  const booking=await getDetailedBookingHeader(auth,id);
+  const client=auth.role===ROLES.CLIENT;
+  const rows=await query(`SELECT id,provider_reference,provider_payload,amount,currency,status FROM app_payment_transactions WHERE reservation_id=? AND provider='datatrans' AND status='PAID' AND provider_reference IS NOT NULL ${client?'AND user_id=?':''} ORDER BY id DESC LIMIT 1`,client?[id,auth.userId]:[id]);
   const p=rows[0];
   if(!p||!isDatatransReference(p.provider_reference))return {provider:null,card:null,available:false};
   if(env.PAYMENT_PROVIDER!=='datatrans'||!env.DATATRANS_MERCHANT_ID||!env.DATATRANS_API_PASSWORD)return {provider:'datatrans',card:null,available:false};

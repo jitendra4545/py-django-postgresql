@@ -1,0 +1,7 @@
+Validation against supplied release-v13.zip (Node.js 24.24.0)
+- Syntax: PASS (178 JavaScript files)
+- OpenAPI route coverage: PASS (137 operations)
+- Client route contract: PASS (existing routes retained, seven customer GET routes added)
+- Original agent self-tests: PASS (17/17)
+- New customer detail mocked tests: PASS (6/6)
+- Full npm build/lint/Vitest and live DB/provider/Google/storage tests: NOT RUN; npm ci --offline failed ENOTCACHED. Staging validation required.
