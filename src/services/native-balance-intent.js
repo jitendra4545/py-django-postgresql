@@ -6,6 +6,7 @@ import { createPaymentIntent,retrievePaymentIntent,cancelAbandonedPayment,toMino
 import { assertNativePaymentBalance } from './native-financials.js';
 import { syncNativeBalancePayment } from './native-balance-payment.js';
 import { parsePaymentPayload,updatedProviderPayload } from './booking-payment-policy.js';
+import { previousAttemptAction, retryDetails } from './payment-retry-policy.js';
 
 export async function initializeNativeBalanceIntent(paymentId,reservationId,userId){
   const payment=await transaction(async connection=>{
@@ -26,26 +27,40 @@ export async function initializeNativeBalanceIntent(paymentId,reservationId,user
       if(current.provider==='mock' && position.matches)return {...current,reuse:{
         providerReference:current.provider_reference,status:'REQUIRES_ACTION',
         clientSecret:`mock_secret_${current.id}`,publishableKey:null,raw:{reservationId}}};
-      // No new Datatrans init while the previous transaction is payable or unknown.
+      // Recheck the exact reference while holding the reservation and payment
+      // locks. The route preflight may have raced a webhook or another retry.
       const old=await retrievePaymentIntent(current.provider_reference);
-      const started=new Date(stored.initializedAt??stored.providerAttemptStartedAt).getTime();
-      const expired=old.status==='REQUIRES_ACTION' && Number.isFinite(started) &&
-        Date.now()-started>35*60_000;
-      if(old.status==='REQUIRES_ACTION' && position.matches){
-        if(Number.isFinite(started) && Date.now()-started<29*60_000){
-          if(!/^\d+$/.test(String(current.provider_reference)))
-            throw new AppError(409,'PAYMENT_ATTEMPT_ACTIVE','The current SDK transaction may still be active; use its existing transactionId or wait for Datatrans to report a final status');
-          return {...current,reuse:old};
-        }
-        if(!expired)throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED','Payment URL expiry must be verified before a new attempt');
+      const expectedRef=stored.refno??`DL-${current.id}-first`;
+      if(current.provider==='datatrans' && (String(old.raw.merchantId)!==String(env.DATATRANS_MERCHANT_ID) ||
+        old.raw.refno!==expectedRef || String(old.raw.currency).toUpperCase()!==String(current.currency).toUpperCase() ||
+        (stored.reservationId && Number(stored.reservationId)!==Number(reservationId))))
+        throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED','The previous payment reference requires review',retryDetails(current,'REVIEW_REQUIRED'));
+      const action=previousAttemptAction({status:old.status,balanceMatches:position.matches,
+        initializedAt:stored.initializedAt??stored.providerAttemptStartedAt});
+      if(action==='RESUME_EXISTING'){
+        // Both UUID SDK and historic hosted transactions retain their original ID.
+        const amount=old.raw.amount??old.raw.detail?.authorize?.amount;
+        if(amount!=null && Number(amount)!==toMinorUnits(current.amount))
+          throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED','The previous payment amount requires review',retryDetails(current,'REVIEW_REQUIRED'));
+        return {...current,reuse:{providerReference:old.providerReference,transactionId:old.transactionId,
+          status:old.status,providerStatus:old.providerStatus,paymentUrl:old.paymentUrl,
+          raw:{transactionId:old.transactionId,refno:expectedRef,amount:toMinorUnits(current.amount),
+            currency:current.currency,reservationId,initializedAt:stored.initializedAt??stored.providerAttemptStartedAt}}};
       }
-      if(!expired && !['FAILED','CANCELLED'].includes(old.status))
-        throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED','The previous Datatrans transaction may settle; review it first');
-      if(!(await cancelAbandonedPayment(current.provider,current.provider_reference,stored.initializedAt??stored.providerAttemptStartedAt)))
-        throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED','Previous payment is not safe to replace');
+      if(action!=='RETRY_NEW'){
+        throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED',
+          action==='WAIT_FOR_SETTLEMENT'?'The previous payment is being verified':'The previous Datatrans transaction may settle; review it first',
+          retryDetails(current,action==='ALREADY_PAID'?'REVIEW_REQUIRED':action));
+      }
+      if(!(await cancelAbandonedPayment(current.provider,current.provider_reference)))
+        throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED','Previous payment is not safe to replace',retryDetails(current,'REVIEW_REQUIRED'));
       const retired=[...(stored.retiredProviderReferences??[]),current.provider_reference];
       current.provider_reference=null;
-      current.provider_payload=JSON.stringify({...stored,retiredProviderReferences:retired,providerAttemptKey:randomUUID()});
+      // Never retain the old merchant reference or expiry timestamp as if it
+      // belonged to the new charge attempt.
+      current.provider_payload=JSON.stringify({checkoutPaymentOption:stored.checkoutPaymentOption,
+        purpose:stored.purpose,nativeTotal:position.total,nativePaid:position.paid,
+        retiredProviderReferences:retired,providerAttemptKey:randomUUID()});
     } else if(current.status!=='DEFERRED'){
       throw new AppError(409,'PAYMENT_RECONCILIATION_REQUIRED','Provider initialization has an unknown result; reconcile by merchant reference');
     } else current.provider_payload=JSON.stringify({...stored,providerAttemptKey:randomUUID()});
@@ -54,7 +69,11 @@ export async function initializeNativeBalanceIntent(paymentId,reservationId,user
       current.amount=position.balance;current.currency=position.currency;
     }
     current.status='CREATED';
-    current.provider_payload=updatedProviderPayload(current.provider_payload,{providerAttemptStartedAt:new Date().toISOString()});
+    const attemptKey=parsePaymentPayload(current.provider_payload).providerAttemptKey;
+    current.provider_payload=updatedProviderPayload(current.provider_payload,{
+      providerAttemptStartedAt:new Date().toISOString(),
+      ...(current.provider==='datatrans'?{refno:`DL-${current.id}-${String(attemptKey).slice(0,20)}`}:{}),
+    });
     await connection.execute("UPDATE app_payment_transactions SET amount=?,currency=?,status='CREATED',provider_reference=NULL,provider_payload=?,updated_at=NOW() WHERE id=?",
       [current.amount,current.currency,current.provider_payload,current.id]);
     return current;

@@ -78,11 +78,13 @@ export const paymentAction = ({ payment, lifecycleStatus, legacyStatus, quoteIsV
     paymentOption: null,
     canRetryPayment: false,
   };
+  const payload = parsePaymentPayload(payment.providerPayload ?? payment.provider_payload);
+  const reviewRequired = Boolean(payload.reconciliationRequired || payload.unmappedProviderStatus);
   return {
     paymentId: payment.id,
     paymentState: payment.status,
     paymentOption: checkoutPaymentOption(payment.providerPayload ?? payment.provider_payload),
-    canRetryPayment: payment.provider !== 'stripe' && canRetryPayment({
+    canRetryPayment: !reviewRequired && payment.provider !== 'stripe' && canRetryPayment({
       lifecycleStatus,
       legacyStatus,
       paymentStatus: payment.status,

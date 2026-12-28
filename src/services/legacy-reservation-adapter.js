@@ -22,6 +22,12 @@ export const nativeLifecycleSql = (alias = 'r') => `CASE
     AND NOT EXISTS (SELECT 1 FROM reservation_details d WHERE d.reservation_id=${alias}.id
       AND d.status=1 AND d.deleted_at IS NULL AND COALESCE(d.is_extra_service,0)=0
       AND (${nativeLegStatusSql('d')})<>'COMPLETED') THEN 'COMPLETED'
+  WHEN EXISTS (SELECT 1 FROM reservation_details d WHERE d.reservation_id=${alias}.id
+    AND d.status=1 AND d.deleted_at IS NULL AND COALESCE(d.is_extra_service,0)=0
+    AND (${nativeLegStatusSql('d')})='NO_SHOW')
+    AND NOT EXISTS (SELECT 1 FROM reservation_details d WHERE d.reservation_id=${alias}.id
+      AND d.status=1 AND d.deleted_at IS NULL AND COALESCE(d.is_extra_service,0)=0
+      AND (${nativeLegStatusSql('d')}) NOT IN ('COMPLETED','NO_SHOW')) THEN 'NO_SHOW'
   WHEN ${alias}.lifecycle_status IN ('CHANGE_REQUESTED','CANCELLATION_REQUESTED','CHANGE_PAYMENT_PENDING')
     THEN ${alias}.lifecycle_status
   WHEN EXISTS (SELECT 1 FROM reservation_details d WHERE d.reservation_id=${alias}.id
@@ -33,12 +39,17 @@ export const nativeLifecycleSql = (alias = 'r') => `CASE
       FROM reservation_details d WHERE d.reservation_id=${alias}.id AND d.status=1 AND d.deleted_at IS NULL
       AND COALESCE(d.is_extra_service,0)=0 AND (${nativeLegStatusSql('d')}) IN
       ('OFFERED','ASSIGNED','ACKNOWLEDGED','PREPARING','ON_THE_WAY','ARRIVED','WAITING','PASSENGER_ONBOARD','IN_SERVICE','AT_STOP','DROPOFF_REACHED')
-      ORDER BY d.trip_status_updated_at DESC,d.id DESC LIMIT 1)
+      ORDER BY CASE (${nativeLegStatusSql('d')})
+        WHEN 'DROPOFF_REACHED' THEN 0 WHEN 'AT_STOP' THEN 1 WHEN 'IN_SERVICE' THEN 2
+        WHEN 'PASSENGER_ONBOARD' THEN 3 WHEN 'WAITING' THEN 4 WHEN 'ARRIVED' THEN 5
+        WHEN 'ON_THE_WAY' THEN 6 WHEN 'PREPARING' THEN 7 ELSE 8 END,
+        d.trip_status_updated_at DESC,d.id DESC LIMIT 1)
   WHEN ${alias}.lifecycle_status IN ('PAYMENT_PENDING','PAYMENT_FAILED','PAYMENT_DUE')
     AND ${alias}.payment_status<>20 THEN ${alias}.lifecycle_status
   WHEN ${alias}.status=1 AND EXISTS (SELECT 1 FROM reservation_drivers dr
     JOIN reservation_details dl ON dl.id=dr.reservation_details_id AND dl.status=1 AND dl.deleted_at IS NULL
     WHERE dr.reservation_id=${alias}.id AND dr.status=1 AND dr.deleted_at IS NULL
+      AND (${nativeLegStatusSql('dl')}) NOT IN ('COMPLETED','NO_SHOW','CANCELLED')
       AND (dr.pick_up_driver_id IS NOT NULL OR dr.drop_off_driver_id IS NOT NULL)) THEN 'ASSIGNED'
   WHEN ${alias}.status=1 OR ${alias}.payment_status=20 THEN 'CONFIRMED'
   ELSE 'PAYMENT_DUE' END`;

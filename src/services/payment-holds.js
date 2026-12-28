@@ -1,7 +1,6 @@
 import { recordBookingStatusEvent } from './mobile-status-events.js';
 import { query, transaction } from '../db/pool.js';
 import { cancelAbandonedPayment } from './payment-provider.js';
-import { parsePaymentPayload } from './booking-payment-policy.js';
 
 export const releasePendingHold = async (connection, reservationId) => {
   const [rows] = await connection.execute(
@@ -67,15 +66,18 @@ export const sweepExpiredPaymentHolds = async () => {
           }
           continue;
         }
-        const started=parsePaymentPayload(payment.providerPayload).initializedAt??
-          parsePaymentPayload(payment.providerPayload).providerAttemptStartedAt;
-        if (!(await cancelAbandonedPayment(payment.provider, providerReference,started))) continue;
+        if (!(await cancelAbandonedPayment(payment.provider, providerReference))) continue;
         await transaction(async (connection) => {
+          await connection.execute('SELECT id FROM reservations WHERE id=? FOR UPDATE',[payment.reservationId]);
           const [rows] = await connection.execute(
-            'SELECT status FROM app_payment_transactions WHERE id=? FOR UPDATE',
+            'SELECT status,provider_reference FROM app_payment_transactions WHERE id=? FOR UPDATE',
             [payment.paymentId],
           );
-          if (!rows[0] || ['PAID', 'PROCESSING'].includes(rows[0].status)) return;
+          if (!rows[0] || ['PAID', 'PROCESSING'].includes(rows[0].status) ||
+              String(rows[0].provider_reference??'')!==String(providerReference??'')) return;
+          const [other] = await connection.execute(`SELECT id FROM app_payment_transactions
+            WHERE reservation_id=? AND id<>? AND status NOT IN ('CANCELLED','SUPERSEDED') LIMIT 1 FOR UPDATE`,[payment.reservationId,payment.paymentId]);
+          if(other.length)return;
           if (await releasePendingHold(connection, payment.reservationId)) {
             await connection.execute(
               `UPDATE app_payment_transactions SET status='CANCELLED',updated_at=NOW() WHERE id=?`,

@@ -11,6 +11,10 @@ describe('Datatrans attempt safety',()=>{
    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(reply({transactionId:'123',status})));
    expect(await cancelAbandonedPayment('datatrans','123')).toBe(false);
  });
+ it('does not treat an old initialized URL as a terminal payment failure',async()=>{
+   vi.stubGlobal('fetch',vi.fn().mockResolvedValue(reply({transactionId:'123',status:'initialized'})));
+   expect(await cancelAbandonedPayment('datatrans','123','2020-01-01T00:00:00Z')).toBe(false);
+ });
  it.each(['failed','canceled'])('releases only definite %s transactions',async status=>{
    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(reply({transactionId:'123',status})));
    expect(await cancelAbandonedPayment('datatrans','123')).toBe(true);

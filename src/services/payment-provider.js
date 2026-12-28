@@ -90,13 +90,11 @@ export const createRefund = async ({paymentIntentId,paymentId,amount,currency}) 
 };
 
 // Do not release inventory without a definite unsuccessful provider status.
-export const cancelAbandonedPayment = async (provider,providerReference,initializedAt) => {
+export const cancelAbandonedPayment = async (provider,providerReference) => {
   if (provider==='mock') return true;
   if (provider!=='datatrans'||!providerReference) return false;
   const transaction=await retrievePaymentIntent(providerReference);
-  if(['FAILED','CANCELLED'].includes(transaction.status))return true;
-  const age=Date.now()-new Date(initializedAt).getTime();
-  return transaction.status==='REQUIRES_ACTION' && Number.isFinite(age) && age>35*60_000;
+  return ['FAILED','CANCELLED'].includes(transaction.status);
 };
 
 export const constructWebhookEvent = (payload,signature) => {

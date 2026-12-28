@@ -2,6 +2,7 @@ import { ensureNativeAssignmentIdentity } from '../services/native-assignment-id
 import { NATIVE_DOCUMENTS } from '../services/legacy-read-adapters.js';
 import { syncClientAssignments } from '../services/client-assignment-sync.js';
 import { recordBookingStatusEvent } from '../services/mobile-status-events.js';
+import { OPEN_ASSIGNMENT_SQL, STARTED_ASSIGNMENT_SQL, nextAllowedStatuses, calculateJourneyStatus, updateBookingJourneyAggregate } from '../services/journey-status.js';
 import { addMobileDriverExpense } from '../services/mobile-driver-expenses.js';
 import { Router } from 'express';
 import { MOBILE_DRIVER_ASSIGNMENTS } from '../services/driver-assignment-storage.js';
@@ -28,7 +29,14 @@ const assignmentFor = async (auth, assignmentId, connection = null, lock = false
   const executor = connection ?? {
     execute: (sql, params) => query(sql, params).then((rows) => [rows]),
   };
-  if(lock)await executor.execute('SELECT id FROM app_mobile_assignment_ids WHERE id=? FOR UPDATE',[assignmentId]);
+  // Parent first: serialize status writes across assignments of the same reservation.
+  if(lock){
+    const [parents]=await executor.execute(`SELECT r.id FROM reservations r
+      JOIN reservation_drivers rd ON rd.reservation_id=r.id
+      JOIN app_mobile_assignment_ids a ON a.reservation_driver_id=rd.id
+      WHERE a.id=? AND a.driver_id=? FOR UPDATE`,[assignmentId,auth.driverId]);
+    if(!parents.length)throw notFound('Assignment not found');
+  }
   const [rows] = await executor.execute(
     `SELECT ada.id AS id, ada.reservation_id,
             ada.reservation_details_id,
@@ -53,7 +61,7 @@ const assignmentFor = async (auth, assignmentId, connection = null, lock = false
     [assignmentId, auth.driverId],
   );
   if (!rows[0]) throw notFound('Assignment not found');
-  return rows[0];
+  return { ...rows[0], nextAllowedStatuses: nextAllowedStatuses(rows[0].status) };
 };
 
 const loadChauffeurProfile = (driverId) =>
@@ -128,25 +136,29 @@ router.get(
   asyncHandler(async (request, response) => {
     const [today, upcoming, summary] = await Promise.all([
       query(
-        `SELECT ada.id,ada.reservation_id AS reservationId,ada.status,ada.scheduled_start_at AS scheduledStartAt,rd.pick_up_location AS pickupAddress,rd.drop_off_location AS dropoffAddress,c.full_name AS customerName FROM ${MOBILE_DRIVER_ASSIGNMENTS} ada JOIN reservation_details rd ON rd.id=ada.reservation_details_id JOIN reservations r ON r.id=ada.reservation_id JOIN customers c ON c.id=r.customer_id WHERE ada.driver_id=? AND DATE(ada.scheduled_start_at)=CURRENT_DATE AND ada.status NOT IN ('DECLINED','CANCELLED') ORDER BY ada.scheduled_start_at`,
+        `SELECT ada.id,ada.reservation_id AS reservationId,ada.status,ada.scheduled_start_at AS scheduledStartAt,rd.pick_up_location AS pickupAddress,rd.drop_off_location AS dropoffAddress,c.full_name AS customerName FROM ${MOBILE_DRIVER_ASSIGNMENTS} ada JOIN reservation_details rd ON rd.id=ada.reservation_details_id JOIN reservations r ON r.id=ada.reservation_id JOIN customers c ON c.id=r.customer_id WHERE ada.driver_id=? AND (DATE(ada.scheduled_start_at)=CURRENT_DATE OR (DATE(ada.scheduled_start_at)<CURRENT_DATE AND ada.status IN ${OPEN_ASSIGNMENT_SQL}) OR ada.status IN ${STARTED_ASSIGNMENT_SQL}) AND ada.status NOT IN ('DECLINED','CANCELLED') ORDER BY ada.scheduled_start_at`,
         [request.auth.driverId],
       ),
       query(
-        `SELECT ada.id,ada.reservation_id AS reservationId,ada.status,ada.scheduled_start_at AS scheduledStartAt,rd.pick_up_location AS pickupAddress FROM ${MOBILE_DRIVER_ASSIGNMENTS} ada JOIN reservation_details rd ON rd.id=ada.reservation_details_id WHERE ada.driver_id=? AND DATE(ada.scheduled_start_at)>CURRENT_DATE AND ada.status NOT IN ('DECLINED','CANCELLED') ORDER BY ada.scheduled_start_at LIMIT 10`,
+        `SELECT ada.id,ada.reservation_id AS reservationId,ada.status,ada.scheduled_start_at AS scheduledStartAt,rd.pick_up_location AS pickupAddress FROM ${MOBILE_DRIVER_ASSIGNMENTS} ada JOIN reservation_details rd ON rd.id=ada.reservation_details_id WHERE ada.driver_id=? AND DATE(ada.scheduled_start_at)>CURRENT_DATE AND ada.status NOT IN ${STARTED_ASSIGNMENT_SQL} AND ada.status NOT IN ('DECLINED','CANCELLED') ORDER BY ada.scheduled_start_at LIMIT 10`,
         [request.auth.driverId],
       ),
       one(
-        `SELECT COUNT(CASE WHEN status='COMPLETED' AND DATE(updated_at)=CURRENT_DATE THEN 1 END) AS completedToday,COUNT(CASE WHEN status NOT IN ('COMPLETED','DECLINED','CANCELLED','NO_SHOW') AND DATE(scheduled_start_at)=CURRENT_DATE THEN 1 END) AS remainingToday FROM ${MOBILE_DRIVER_ASSIGNMENTS} mobile_assignment WHERE driver_id=?`,
+        `SELECT COUNT(CASE WHEN status='COMPLETED' AND DATE(updated_at)=CURRENT_DATE THEN 1 END) AS completedToday,COUNT(CASE WHEN status IN ${OPEN_ASSIGNMENT_SQL} AND (DATE(scheduled_start_at)<=CURRENT_DATE OR status IN ${STARTED_ASSIGNMENT_SQL}) THEN 1 END) AS remainingToday FROM ${MOBILE_DRIVER_ASSIGNMENTS} mobile_assignment WHERE driver_id=?`,
         [request.auth.driverId],
       ),
     ]);
-    response.json({ today, upcoming, summary });
+    // Also keep overdue unfinished jobs in the legacy today array for older apps.
+    const ongoing = today.filter(item => nextAllowedStatuses(item.status).length > 0);
+    response.set('Cache-Control', 'no-store');
+    response.json({ today, upcoming, summary, ongoing });
   }),
 );
 
 router.get(
   '/assignments/:assignmentId',
   asyncHandler(async (request, response) => {
+    response.set('Cache-Control', 'no-store');
     response.json(await assignmentFor(request.auth, request.params.assignmentId));
   }),
 );
@@ -231,6 +243,9 @@ router.post(
         connection,
         true,
       );
+      if (assignment.status !== request.body.status && !nextAllowedStatuses(assignment.status).includes(request.body.status))
+        throw new AppError(409,'CONFLICT',`Assignment cannot move from ${assignment.status} to ${request.body.status}`,
+          {currentStatus:assignment.status,nextAllowedStatuses:nextAllowedStatuses(assignment.status),assignmentId:assignment.id});
       const changed = assertAssignmentTransition(assignment.status, request.body.status);
       if (!changed) return { ...assignment, notificationChanged: false };
       const occurredAt = request.body.occurredAt?.slice(0, 19).replace('T', ' ') ?? null;
@@ -238,41 +253,25 @@ router.post(
         `UPDATE app_mobile_assignment_ids SET assignment_status=?,started_at=IF(?='ON_THE_WAY',COALESCE(started_at,NOW()),started_at),completed_at=IF(?='COMPLETED',NOW(),completed_at),updated_at=NOW() WHERE id=?`,
         [request.body.status, request.body.status, request.body.status, assignment.id],
       );
+      const journeyStatus = await calculateJourneyStatus(connection, assignment);
       await connection.execute(
-        `UPDATE reservation_details SET mobile_leg_status=?,updated_at=NOW() WHERE id=?`,
-        [request.body.status, assignment.reservation_details_id],
+        'UPDATE reservation_details SET mobile_leg_status=?,updated_at=NOW() WHERE id=?',
+        [journeyStatus, assignment.reservation_details_id],
       );
       await recordBookingStatusEvent(connection, {
         reservationId: assignment.reservation_id,
         reservationDetailsId: assignment.reservation_details_id,
         assignmentId: assignment.id,
         status: request.body.status,
+        journeyStatus,
         actorUserId: request.auth.userId,
         note: request.body.note ?? null,
         latitude: request.body.latitude ?? null,
         longitude: request.body.longitude ?? null,
         occurredAt,
       });
-      const [activeRows] = await connection.execute(
-        `SELECT COUNT(*) AS total FROM ${MOBILE_DRIVER_ASSIGNMENTS} mobile_assignment WHERE reservation_id=? AND status NOT IN ('COMPLETED','NO_SHOW','DECLINED','CANCELLED')`,
-        [assignment.reservation_id],
-      );
-      let reservationStatus=request.body.status;
-      if(request.body.status==='COMPLETED' && Number(activeRows[0].total)>0){
-        const [remaining]=await connection.execute(`SELECT status FROM ${MOBILE_DRIVER_ASSIGNMENTS} a
-          WHERE reservation_id=? AND status NOT IN ('COMPLETED','NO_SHOW','DECLINED','CANCELLED') ORDER BY scheduled_start_at,id LIMIT 1`,[assignment.reservation_id]);
-        reservationStatus=['OFFERED','ACKNOWLEDGED'].includes(remaining[0]?.status)?'ASSIGNED':(remaining[0]?.status??'ASSIGNED');
-        await connection.execute('UPDATE reservation_details SET mobile_leg_status=?,updated_at=NOW() WHERE id=?',[reservationStatus,assignment.reservation_details_id]);
-      }
-      await connection.execute(
-        `UPDATE reservations SET lifecycle_status=?,updated_at=NOW() WHERE id=?`,
-        [reservationStatus, assignment.reservation_id],
-      );
-      if (reservationStatus === 'COMPLETED')
-        await connection.execute('UPDATE reservations SET status=2,updated_at=NOW() WHERE id=?', [
-          assignment.reservation_id,
-        ]);
-      return { ...assignment, status: request.body.status, notificationChanged: true };
+      const bookingStatus = await updateBookingJourneyAggregate(connection, assignment.reservation_id);
+      return { ...assignment, status: request.body.status, journeyStatus, bookingStatus, notificationChanged: true };
     });
     if (result.notificationChanged) {
       await notifyBookingAudience(
@@ -280,18 +279,24 @@ router.post(
         {
           type: 'RIDE_STATUS',
           title: 'Ride status updated',
-          body: `Your service is now ${result.status.toLowerCase().replaceAll('_', ' ')}`,
+          body: `Your service is now ${result.journeyStatus.toLowerCase().replaceAll('_', ' ')}`,
           data: {
             reservationId: result.reservation_id,
             assignmentId: result.id,
             status: result.status,
+            journeyId: result.reservation_details_id,
+            journeyStatus: result.journeyStatus,
+            bookingStatus: result.bookingStatus,
           },
         },
         null,
         { excludeUserIds: [request.auth.userId] },
       );
     }
-    response.json({ id: result.id, status: result.status });
+    response.json({ id: result.id, status: result.status,
+      nextAllowedStatuses: nextAllowedStatuses(result.status),
+      ...(result.notificationChanged ? {journeyId:result.reservation_details_id,journeyStatus:result.journeyStatus,bookingStatus:result.bookingStatus} : {}),
+    });
   }),
 );
 
