@@ -113,6 +113,28 @@ describe('payment retry API regression',()=>{
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({id:151,providerReference:'new-reference',transactionId:'new-reference',status:'REQUIRES_ACTION',nextAction:'START_PAYMENT'});
   });
+  it('retains the resume action for a still-valid previous Datatrans transaction',async()=>{
+    const current={...old,status:'REQUIRES_ACTION'};
+    mock.one.mockResolvedValueOnce(current).mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({reservationStatus:0,lifecycleStatus:'PAYMENT_PENDING',quoteIsValid:1});
+    mock.reconcile.mockResolvedValue({outcome:'pending',status:'REQUIRES_ACTION'});
+    mock.initialize.mockResolvedValue({providerReference:'old-reference',transactionId:'old-reference',status:'REQUIRES_ACTION',paymentUrl:'https://example.test/pay'});
+    const response=await request(app).post('/payments/151/retry').send({});
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({id:151,transactionId:'old-reference',paymentState:'REQUIRES_ACTION',nextAction:'RESUME_EXISTING',canRetryPayment:true});
+  });
+  it('returns the current payment ID when a verified cancelled attempt is replaced',async()=>{
+    const cancelled={...old,status:'CANCELLED'};
+    mock.one.mockResolvedValueOnce(old).mockResolvedValueOnce(cancelled)
+      .mockResolvedValueOnce({reservationStatus:1,lifecycleStatus:'PAYMENT_DUE',quoteIsValid:0});
+    mock.reconcile.mockResolvedValue({outcome:'updated',status:'CANCELLED'});
+    mock.refresh.mockResolvedValue({blocked:false,payment:{...old,id:152,status:'DEFERRED',provider_reference:null}});
+    mock.initialize.mockResolvedValue({providerReference:'new-reference',transactionId:'new-reference',status:'REQUIRES_ACTION'});
+    const response=await request(app).post('/payments/151/retry').send({});
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({id:152,transactionId:'new-reference',nextAction:'START_PAYMENT',canRetryPayment:true});
+    expect(mock.initialize).toHaveBeenCalledWith(152,10,5);
+  });
   it('does not touch gateway when a caller lacks booking access',async()=>{
     mock.one.mockResolvedValue(old);
     mock.access.mockRejectedValue(new AppError(403,'FORBIDDEN','Forbidden'));

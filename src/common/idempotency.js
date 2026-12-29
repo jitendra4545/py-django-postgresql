@@ -8,7 +8,7 @@ const hashPayload = (payload) =>
     .update(JSON.stringify(payload ?? {}))
     .digest('hex');
 
-export const idempotent = (scope) => async (request, response, next) => {
+export const idempotent = (scope, { onReplay } = {}) => async (request, response, next) => {
   const key = request.get('Idempotency-Key');
   if (!key)
     return next(
@@ -39,6 +39,10 @@ export const idempotent = (scope) => async (request, response, next) => {
     const body = Buffer.isBuffer(stored)
       ? JSON.parse(stored.toString('utf8'))
       : typeof stored === 'string' ? JSON.parse(stored) : stored;
+    if (onReplay) {
+      response.set('Cache-Control', 'no-store');
+      return response.status(Number(existing.response_status)).json(onReplay(body));
+    }
     return response.status(Number(existing.response_status)).json(body);
   }
 

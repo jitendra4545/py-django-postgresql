@@ -1,3 +1,9 @@
+# Release v15 — first-time payment contract compatibility
+
+Retains release-v14 chauffeur and Datatrans retry fixes. See [v15 checkout payment contract and staging guidance](docs/RELEASE_V15_CHECKOUT_PAYMENT_CONTRACT.md).
+
+---
+
 # Release v14 — chauffeur journey and Datatrans retry hotfix
 
 Based on release-v13 with expanded customer booking details. Existing API paths and database schema are retained. See [release v14 integration and staging notes](docs/RELEASE_V14_CHAUFFEUR_PAYMENT_FIXES.md).

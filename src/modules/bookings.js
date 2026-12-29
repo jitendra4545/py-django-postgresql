@@ -3,6 +3,7 @@ import { NATIVE_CONCIERGE_REQUESTS, NATIVE_VIP_REQUESTS } from '../services/lega
 import { insertNativeInquiry } from '../services/client-native-store.js';
 import { recordBookingStatusEvent } from '../services/mobile-status-events.js';
 import { paymentAction, updatedProviderPayload } from '../services/booking-payment-policy.js';
+import { checkoutPaymentResponse, checkoutPaymentReplay } from '../services/checkout-payment-response.js';
 import { bookingListStatusCondition } from '../services/booking-list-status.js';
 import { refreshNativeBalancePayment } from '../services/native-balance-payment.js';
 import { assertCurrentQuoteTaxPolicy } from '../services/quote-tax-policy.js';
@@ -230,7 +231,7 @@ router.post(
 router.post(
   '/drafts/:draftId/checkout',
   validate(z.object({ paymentOption: z.literal('PAY_NOW').default('PAY_NOW') }).default({})),
-  idempotent('BOOKING_CHECKOUT'),
+  idempotent('BOOKING_CHECKOUT', { onReplay: checkoutPaymentReplay }),
   asyncHandler(async (request, response) => {
     const paymentOption = request.body.paymentOption;
     const created = await transaction(async (connection) => {
@@ -288,6 +289,7 @@ router.post(
       };
     });
     let payment;
+    let setupVerified = false;
     const attemptKey=randomUUID();
     try {
       await query('UPDATE app_payment_transactions SET provider_payload=?,updated_at=NOW() WHERE id=?',
@@ -305,6 +307,7 @@ router.post(
         [payment.providerReference,updatedProviderPayload({checkoutPaymentOption:paymentOption,
           providerAttemptKey:attemptKey},payment.raw??{}),payment.status,created.paymentId]);
       await transaction(connection=>assertNativePaymentBalance(connection,{reservation_id:created.reservationId,amount:created.amount,currency:created.currency}));
+      setupVerified = true;
     } catch (error) {
       const code = error?.code ?? 'DATATRANS_SETUP_FAILED';
       console.error('Datatrans initialization failed; reconcile merchant reference before retry', {
@@ -338,14 +341,10 @@ router.post(
         });
       });
     }
-    const payload = {
-      bookingId: created.reservationId,
-      reservationNo: created.reservationNo,
-      paymentOption,
-      status: payment.status === 'FAILED' ? 'PAYMENT_FAILED' : 'PAYMENT_PENDING',
-      canRetryPayment: payment.status === 'REQUIRES_ACTION',
-      payment: { id: created.paymentId, ...payment },
-    };
+    const payload = checkoutPaymentResponse({
+      created, paymentOption, payment, setupVerified, provider: env.PAYMENT_PROVIDER,
+    });
+    response.set('Cache-Control', 'no-store');
     await storeIdempotencyResponse(request, 201, payload);
     response.status(201).json(payload);
   }),
