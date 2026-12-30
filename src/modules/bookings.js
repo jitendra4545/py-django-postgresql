@@ -34,6 +34,7 @@ import { loadBookingView } from '../services/booking-view.js';
 import { createPaymentIntent } from '../services/payment-provider.js';
 import {assertNativePaymentBalance} from '../services/native-financials.js';
 import { loadTrackingView } from '../services/tracking.js';
+import { validateJourneyServices, nativeHasMixedServiceSql, listJourneyServiceSummary } from '../services/journey-service-policy.js';
 import { normalizeChauffeurDetails } from '../services/chauffeur-hours.js';
 import { listReservationInvoices } from '../services/invoice-provider.js';
 
@@ -74,6 +75,7 @@ const optionSelectionsSchema = z.array(z.object({
   quantity: z.number().int().positive().max(20).default(1),
 })).max(50);
 const legSchema = z.object({
+  serviceCode: z.enum(['TRANSFER', 'CHAUFFEUR', 'CAR_RENTAL']).optional(),
   vehicleClassId: z.number().int().positive().optional(),
   vehicleId: z.number().int().positive().optional(),
   passengerCount: z.number().int().positive().max(50).optional(),
@@ -190,6 +192,7 @@ router.put(
   asyncHandler(async (request, response) => {
     const draft = await getDraftForAccess(request.auth, request.params.draftId);
     if (draft.status === 'CHECKED_OUT') throw conflict('Checked-out drafts cannot be changed');
+    validateJourneyServices(draft.service_code, request.body.legs, { allowMixed: Boolean(draft.created_by_agent_id) && request.auth.role === ROLES.AGENCY_AGENT });
     await query(
       `UPDATE app_booking_drafts
           SET details = ?, status = 'READY', revision = revision + 1,
@@ -381,7 +384,7 @@ router.get(
     const where = clauses.join(' AND ');
     const items = await query(
       `SELECT r.id, r.reservation_no AS reservationNo, r.customer_id AS customerId,
-            ${nativeServiceCodeSql()} AS serviceCode, ${nativeLifecycleSql()} AS status,
+            ${nativeServiceCodeSql()} AS serviceCode, ${nativeHasMixedServiceSql()} AS mixedServiceFlag, ${nativeLifecycleSql()} AS status,
             dates.firstServiceDate, dates.lastServiceDate,
             costs.totalAmount, ${nativeCurrencySql()} AS currency,
             r.status AS legacyStatus,
@@ -419,11 +422,12 @@ router.get(
       const balancePayment = await refreshNativeBalancePayment(item.id, request.auth.userId);
       const {
         lastPaymentId, lastPaymentStatus, lastProviderReference,
-        lastProviderPayload, lastPaymentCreatedAt, quoteIsValid, legacyStatus, ...booking
+        lastProviderPayload, lastPaymentCreatedAt, quoteIsValid, legacyStatus, mixedServiceFlag, ...booking
       } = item;
       if(balancePayment.lifecycleStatus) booking.status=balancePayment.lifecycleStatus;
       const entry = {
         ...booking,
+        ...listJourneyServiceSummary(booking.serviceCode, mixedServiceFlag),
         ...paymentAction({
           payment: balancePayment.payment ?? (lastPaymentId ? {
             id: lastPaymentId,

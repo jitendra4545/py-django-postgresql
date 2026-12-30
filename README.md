@@ -125,3 +125,7 @@ Use the same country, city and dates as the website. This compares candidate IDs
 ## Release v13: enhanced customer booking details
 
 The existing `GET /api/v1/bookings/:reservationId` returns additive detailed journey, passenger, vehicle, chauffeur, pricing, document and action fields for authenticated customers. See [customer booking details](docs/RELEASE_V13_CUSTOMER_BOOKING_DETAILS.md) for the contract, supporting APIs and staging checks.
+
+## Release v16: mixed agent journeys
+
+Agents can now create a single reservation containing both transfer and chauffeur journeys through the existing booking draft endpoints. See [mixed journey API and mobile integration guide](docs/RELEASE_V16_MIXED_AGENT_JOURNEYS.md) for the new optional per-leg serviceCode, example requests, legacy website compatibility limitation and staging checklist. The legacy numeric service type is retained and no schema migration is required.

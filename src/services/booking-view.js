@@ -1,3 +1,4 @@
+import { storedJourneyService, journeyServiceSummary } from './journey-service-policy.js';
 import { nativeServiceCodeSql, nativeCurrencySql, nativeLifecycleSql, nativeLegStatusSql } from './legacy-reservation-adapter.js';
 import { MOBILE_BOOKING_STATUS_EVENTS } from './mobile-status-events.js';
 import { one, query } from '../db/pool.js';
@@ -96,7 +97,7 @@ export const loadBookingView = async (reservationId) => {
   const currentLegs=legs.map(leg=>{
     const {pick_up_country_id,pick_up_city_id,pick_up_city,drop_off_country_id,drop_off_city_id,drop_off_city,...output}=leg;
     const row={...leg,pick_up_location:leg.pickupAddress,drop_off_location:leg.dropoffAddress,pickup_details:leg.pickupDetails,dropoff_details:leg.dropoffDetails};
-    return {...output,pickupDetails:currentNativeLocation(row,'pickup'),dropoffDetails:currentNativeLocation(row,'dropoff')};
+    return {...output,serviceCode:storedJourneyService(booking.serviceCode,leg.pickupDetails),pickupDetails:currentNativeLocation(row,'pickup'),dropoffDetails:currentNativeLocation(row,'dropoff')};
   });
-  return { ...booking, legs:currentLegs, costs, events:events.map(e=>({...e,legId:currentByOld.get(Number(e.legId))??e.legId})), assignments, payments: safePayments, ...action };
+  return { ...booking, ...journeyServiceSummary(booking.serviceCode,currentLegs.map(leg=>leg.serviceCode)), legs:currentLegs, costs, events:events.map(e=>({...e,legId:currentByOld.get(Number(e.legId))??e.legId})), assignments, payments: safePayments, ...action };
 };

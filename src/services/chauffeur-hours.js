@@ -1,4 +1,5 @@
 import { AppError } from '../common/errors.js';
+import { journeyServiceCode } from './journey-service-policy.js';
 
 // The selected chauffeur package determines the reservation/availability window,
 // not just the amount on the quote. Keep all three consistent.
@@ -30,12 +31,15 @@ export const effectiveLegEndAt = (serviceCode, leg) => {
 };
 
 export const normalizeChauffeurDetails = (serviceCode, details) => {
-  if (serviceCode !== 'CHAUFFEUR') return details;
+  const mixed = details.legs.some(leg => journeyServiceCode(serviceCode,leg) !== serviceCode);
+  if (serviceCode !== 'CHAUFFEUR' && !mixed) return details;
   return {
     ...details,
     legs: details.legs.map((leg) => {
-      if (leg.requestedHours == null) return leg;
-      return { ...leg, endAt: effectiveLegEndAt(serviceCode, leg), isHourly: true };
+      const code = journeyServiceCode(serviceCode,leg);
+      if (code !== 'CHAUFFEUR') return mixed ? { ...leg, isHourly: false } : leg;
+      if (leg.requestedHours == null) return mixed ? { ...leg, isHourly: true } : leg;
+      return { ...leg, endAt: effectiveLegEndAt(code, leg), isHourly: true };
     }),
   };
 };

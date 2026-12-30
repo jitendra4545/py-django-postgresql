@@ -1,3 +1,5 @@
+import { storedJourneyService } from './journey-service-policy.js';
+import { LEGACY_SERVICE_TYPES } from './legacy-pricing-rules.js';
 import {createHash} from 'node:crypto';
 import Decimal from 'decimal.js';
 import {transaction} from '../db/pool.js';
@@ -35,17 +37,19 @@ export async function addCustomerCharge({reservationId,actorUserId,title,amount,
       if(expense.currency!==currency)throw new AppError(409,'EXPENSE_CURRENCY_MISMATCH','Expense currency differs from the booking');
       if(new Decimal(amountWhole).gt(expense.amount))throw new AppError(422,'CHARGE_EXCEEDS_EXPENSE','Customer charge before tax cannot exceed the approved expense');
     }
-    const [legs]=await connection.execute(`SELECT d.id,d.pick_up_country_id,d.drop_off_country_id,d.pick_up_date,d.pick_up_time,
+    const [legs]=await connection.execute(`SELECT d.id,d.pickup_details,d.pick_up_country_id,d.drop_off_country_id,d.pick_up_date,d.pick_up_time,
       (SELECT t.tax FROM reservation_taxes t WHERE t.reservation_details_id=d.id AND t.status=1 ORDER BY t.id DESC LIMIT 1) AS tax_rate
       FROM reservation_details d WHERE d.reservation_id=? AND d.status=1 AND d.deleted_at IS NULL
         AND COALESCE(d.is_extra_service,0)=0 AND (? IS NULL OR d.id=?) ORDER BY d.id`,[reservationId,reservationDetailsId,reservationDetailsId]);
     const leg=legs[0];if(!leg)throw new AppError(409,'BOOKING_LEG_REQUIRED','A native booking leg is required for this charge');
-    if(!reservationDetailsId&&legs.some(d=>Number(d.pick_up_country_id)!==Number(leg.pick_up_country_id)||Number(d.tax_rate)!==Number(leg.tax_rate)))
-      throw new AppError(422,'CHARGE_LEG_REQUIRED','Choose reservationDetailsId for a booking with different country or tax rates');
+    const primary=Object.keys(LEGACY_SERVICE_TYPES).find(code=>LEGACY_SERVICE_TYPES[code]===Number(parent.service_type));
+    const serviceCode=storedJourneyService(primary,leg.pickup_details);
+    if(!reservationDetailsId&&legs.some(d=>storedJourneyService(primary,d.pickup_details)!==serviceCode||Number(d.pick_up_country_id)!==Number(leg.pick_up_country_id)||Number(d.tax_rate)!==Number(leg.tax_rate)))
+      throw new AppError(422,'CHARGE_LEG_REQUIRED','Choose reservationDetailsId for a booking with different services, countries or tax rates');
     let taxRate=leg.tax_rate;
     if(taxRate==null){
       const [configured]=await connection.execute(`SELECT COALESCE(SUM(amount),0) AS rate FROM tax_surecharges
-        WHERE country_id=? AND service_type=? AND status=1 AND deleted_at IS NULL`,[leg.pick_up_country_id,parent.service_type]);
+        WHERE country_id=? AND service_type=? AND status=1 AND deleted_at IS NULL`,[leg.pick_up_country_id,LEGACY_SERVICE_TYPES[serviceCode]??parent.service_type]);
       taxRate=Number(configured[0].rate);
     }
     if(!Number.isFinite(Number(taxRate))||Number(taxRate)<0)throw new AppError(409,'TAX_RATE_REVIEW_REQUIRED','The booking tax rate needs operations review');

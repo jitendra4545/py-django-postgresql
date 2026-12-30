@@ -1,3 +1,4 @@
+import { nativeJourneyServiceTypeSql } from './journey-service-policy.js';
 import { nativeLegStatusSql } from './legacy-reservation-adapter.js';
 import * as realtime from './realtime.js';
 import { syncNativeStatusEvents } from './client-status-sync.js';
@@ -46,7 +47,7 @@ export async function reconcileNativeRows(connection,{reservationId=null,driverI
   if(nativeId){clauses.push('rd.id=?');params.push(nativeId);}
   if(driverId){clauses.push('(rd.pick_up_driver_id=? OR rd.drop_off_driver_id=? OR EXISTS (SELECT 1 FROM app_mobile_assignment_ids am WHERE am.reservation_driver_id=rd.id AND am.driver_id=? AND am.current_slot=1))');params.push(driverId,driverId,driverId);}
   if(!all&&!reservationId&&!driverId&&!nativeId)clauses.push(`(rd.updated_at>=DATE_SUB(NOW(),INTERVAL 2 DAY) OR d.drop_off_date>=CURRENT_DATE OR EXISTS (SELECT 1 FROM app_mobile_assignment_ids a WHERE a.reservation_driver_id=rd.id AND a.current_slot=1 AND a.assignment_status NOT IN ('COMPLETED','NO_SHOW','DECLINED','CANCELLED')))`);
-  const [rows]=await connection.execute(`SELECT rd.*,r.service_type,r.is_pick_up_and_collection,d.is_extra_service,d.status AS detail_status,d.deleted_at AS detail_deleted,
+  const [rows]=await connection.execute(`SELECT rd.*,${nativeJourneyServiceTypeSql()} AS service_type,r.is_pick_up_and_collection,d.is_extra_service,d.status AS detail_status,d.deleted_at AS detail_deleted,
     d.pick_up_date AS detail_pick_up_date,d.pick_up_time AS detail_pick_up_time,d.drop_off_date AS detail_drop_off_date,d.drop_off_time AS detail_drop_off_time,
     r.status AS parent_status,r.deleted_at AS parent_deleted,d.trip_status_updated_at,(SELECT s.slug FROM reservation_statuses s WHERE s.id=d.trip_status_id) AS native_trip_slug,d.mobile_leg_status AS stored_leg_status,${nativeLegStatusSql('d')} AS mobile_leg_status,(SELECT u.role FROM users u WHERE u.id=d.trip_status_updated_by LIMIT 1) AS trip_actor_role,TIMESTAMP(COALESCE(rd.pick_up_date,d.pick_up_date),COALESCE(rd.pick_up_time,d.pick_up_time)) AS starts,
     TIMESTAMP(COALESCE(rd.drop_off_date,d.drop_off_date),COALESCE(rd.drop_off_time,d.drop_off_time)) AS ends

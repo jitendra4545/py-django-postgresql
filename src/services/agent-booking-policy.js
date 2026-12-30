@@ -1,3 +1,4 @@
+import { journeyServiceCode, validateJourneyServices } from './journey-service-policy.js';
 import { AppError, conflict } from '../common/errors.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
@@ -54,7 +55,7 @@ export const draftLocation = loc => {
 };
 export function rebookingDetails(view, schedules, reverse=false, now=Date.now()) {
   if(!bookableService(view.serviceCode)||!view.journeys.length||view.journeys.length>20)throw conflict('This booking cannot be copied');
-  if(reverse&&view.serviceCode!=='TRANSFER')throw conflict('Book return is available for transfers only');
+  if(reverse&&(view.serviceCode!=='TRANSFER'||view.journeys.some(j=>journeyServiceCode(view.serviceCode,j)!=='TRANSFER')))throw conflict('Book return is available for transfers only');
   const selected=reverse?[...view.journeys].reverse():view.journeys;
   if(schedules.length!==selected.length)throw new AppError(422,'SCHEDULE_REQUIRED','Provide one new schedule for every journey');
   const p=selected[0].passenger;
@@ -62,28 +63,31 @@ export function rebookingDetails(view, schedules, reverse=false, now=Date.now())
   if(!passenger.fullName||passenger.fullName.length<2||!passenger.phone||passenger.phone.length<6)throw conflict('Passenger name and phone are required; create a new booking manually');
   const email=p.email??view.customer?.email;if(email&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))passenger.email=email;
   const legs=selected.map((leg,i)=>{
+    const serviceCode=journeyServiceCode(view.serviceCode,leg);
     const s=schedules[i],start=Date.parse(s.startAt),end=s.endAt?Date.parse(s.endAt):null;
     if(!Number.isFinite(start)||start<=now||(s.endAt&&(!Number.isFinite(end)||end<=start)))throw new AppError(422,'INVALID_BOOKING_DATES','New journey dates must be in the future and end after pickup');
-    if(view.serviceCode==='CAR_RENTAL'&&!s.endAt)throw new AppError(422,'INVALID_BOOKING_DATES','Rental endAt is required');
+    if(serviceCode==='CAR_RENTAL'&&!s.endAt)throw new AppError(422,'INVALID_BOOKING_DATES','Rental endAt is required');
     const pickup=draftLocation(reverse?leg.dropoff:leg.pickup),dropoff=reverse?leg.pickup:leg.dropoff;
     const stops=(reverse?[...leg.stops].reverse():leg.stops).map(draftLocation);
     if(stops.length>10)throw conflict('Too many stops to copy into a draft');
     const out={startAt:new Date(start).toISOString(),pickup,stops,isHourly:!!leg.isHourly,options:leg.options.filter(o=>Number.isSafeInteger(Number(o.optionId))&&Number(o.optionId)>0&&Number(o.quantity)>=1&&Number(o.quantity)<=20&&Number.isInteger(Number(o.quantity))).map(o=>({optionId:Number(o.optionId),quantity:Number(o.quantity)}))};
     if(dropoff)out.dropoff=draftLocation(dropoff);
-    if(view.serviceCode==='TRANSFER'&&!out.dropoff)throw conflict('Transfer drop-off location is missing');
+    if(serviceCode==='TRANSFER'&&!out.dropoff)throw conflict('Transfer drop-off location is missing');
     if(s.endAt)out.endAt=new Date(end).toISOString();
     if(leg.vehicle?.vehicleClassId)out.vehicleClassId=Number(leg.vehicle.vehicleClassId);
     if(leg.passenger.passengerCount>0)out.passengerCount=leg.passenger.passengerCount;
     if(leg.passenger.luggageCount!=null&&leg.passenger.luggageCount>=0)out.luggageCount=leg.passenger.luggageCount;
-    if(view.serviceCode==='CHAUFFEUR'){
+    if(serviceCode==='CHAUFFEUR'){
       const hours=s.requestedHours??leg.requestedHours;
       if(!Number.isInteger(hours)||hours<2||hours>720)throw new AppError(422,'INVALID_CHAUFFEUR_HOURS','Select 2 to 720 chauffeur hours for every journey');
       if(end!=null&&end>start+hours*3600000)throw new AppError(422,'INVALID_CHAUFFEUR_HOURS','Requested hours must cover the journey');
       out.requestedHours=hours;out.isHourly=true;out.endAt=new Date(start+hours*3600000).toISOString();
     }
+    if(serviceCode!==view.serviceCode)out.serviceCode=serviceCode;
     if(leg.notes)out.notes=leg.notes.slice(0,1000);
     return out;
   });
+  validateJourneyServices(view.serviceCode,legs);
   // Never carry vehicle assignment, price, quote, coupon, payment or old flight identifiers.
   return {passenger,legs,options:[],...(view.notes?{notes:view.notes.slice(0,2000)}:{})};
 }

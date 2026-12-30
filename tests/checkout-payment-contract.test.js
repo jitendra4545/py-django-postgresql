@@ -6,11 +6,11 @@ import { errorHandler } from '../src/middleware/error-handler.js';
 import { AppError } from '../src/common/errors.js';
 import { checkoutPaymentResponse } from '../src/services/checkout-payment-response.js';
 
-const mock=vi.hoisted(()=>({one:vi.fn(),query:vi.fn(),transaction:vi.fn(),draft:vi.fn(),create:vi.fn(),balance:vi.fn(),event:vi.fn(),
+const mock=vi.hoisted(()=>({auth:{role:5,userId:9,customerId:10},one:vi.fn(),query:vi.fn(),transaction:vi.fn(),draft:vi.fn(),create:vi.fn(),balance:vi.fn(),event:vi.fn(),
   env:{PAYMENT_PROVIDER:'datatrans',DATATRANS_ENVIRONMENT:'sandbox',DATATRANS_MERCHANT_ID:'test-merchant',DATATRANS_API_PASSWORD:'test-password',DATATRANS_RETURN_URL:'https://example.test/return'}}));
 vi.mock('../src/db/pool.js',()=>({one:mock.one,query:mock.query,transaction:mock.transaction,pool:{}}));
 vi.mock('../src/config/env.js',()=>({env:mock.env}));
-vi.mock('../src/common/auth.js',()=>({requireAuth:(req,_res,next)=>{req.auth={role:5,userId:9,customerId:10};next();}, requireRoles:()=> (_req,_res,next)=>next()}));
+vi.mock('../src/common/auth.js',()=>({requireAuth:(req,_res,next)=>{req.auth=mock.auth;next();}, requireRoles:()=> (_req,_res,next)=>next()}));
 vi.mock('../src/services/access.js',()=>({getDraftForAccess:mock.draft,assertCustomerAccess:vi.fn(),getReservationForAccess:vi.fn()}));
 vi.mock('../src/services/booking-service.js',()=>({createLegacyReservation:mock.create,buildDraftQuote:vi.fn(),draftFingerprint:()=> 'fingerprint'}));
 vi.mock('../src/services/native-financials.js',()=>({assertNativePaymentBalance:mock.balance}));
@@ -37,6 +37,7 @@ let execute,fetcher;
 
 beforeEach(()=>{
   vi.resetAllMocks();
+  mock.auth={role:5,userId:9,customerId:10};
   mock.env.PAYMENT_PROVIDER='datatrans';
   mock.one.mockResolvedValue(null);
   mock.query.mockResolvedValue({affectedRows:1});
@@ -137,5 +138,44 @@ describe('first-time checkout payment contract',()=>{
     expect(fetcher).not.toHaveBeenCalled();
     expect(mock.create).not.toHaveBeenCalled();
     expect(mock.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('mixed service HTTP contract',()=>{
+  const details={passenger:{fullName:'Test Guest',phone:'+41000000000'},legs:[
+    {serviceCode:'TRANSFER',vehicleClassId:60,startAt:'2027-01-05T10:00:00Z',endAt:'2027-01-05T11:00:00Z',pickup:{address:'Airport',countryId:3},dropoff:{address:'Hotel',countryId:3}},
+    {serviceCode:'CHAUFFEUR',vehicleClassId:12,startAt:'2027-01-06T09:00:00Z',requestedHours:5,pickup:{address:'Hotel',countryId:3}},
+  ]};
+  const save=()=>request(app).put('/api/v1/bookings/drafts/5/details').send(details);
+  it('accepts typed journeys using the existing agent draft PUT endpoint and normalizes only chauffeur hours',async()=>{
+    mock.auth={role:4,userId:9,agentId:20,agencyId:30};
+    mock.draft.mockResolvedValue({id:5,service_code:'TRANSFER',created_by_agent_id:20,status:'DRAFT'});
+    const res=await save();
+    expect(res.status).toBe(200);
+    const payload=JSON.parse(mock.query.mock.calls[0][1][0]);
+    expect(payload.legs).toMatchObject([{serviceCode:'TRANSFER',isHourly:false},{serviceCode:'CHAUFFEUR',isHourly:true,endAt:'2027-01-06T14:00:00.000Z'}]);
+  });
+  it('does not allow clients to create mixed-service drafts',async()=>{
+    mock.draft.mockResolvedValue({id:5,service_code:'TRANSFER',status:'DRAFT'});
+    const res=await save();
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('MIXED_SERVICE_AGENT_REQUIRED');
+    expect(mock.query).not.toHaveBeenCalled();
+  });
+  it('keeps one combined payment transaction and Datatrans initialization for an agent mixed checkout',async()=>{
+    mock.auth={role:4,userId:9,agentId:20,agencyId:30};
+    mock.draft.mockResolvedValue({id:5,service_code:'TRANSFER',created_by_agent_id:20,status:'QUOTED',revision:2,quote_snapshot_id:8});
+    const mixedQuote={...quote,isMixedService:true,serviceCodes:['TRANSFER','CHAUFFEUR'],legs:[{serviceCode:'TRANSFER',lines:{total:235}},{serviceCode:'CHAUFFEUR',lines:{total:500}}]};
+    execute.mockImplementation(async sql=>{
+      if(sql.includes('FROM app_quote_snapshots'))return [[{id:8,draft_revision:2,request_hash:'fingerprint',quote_data:mixedQuote}]];
+      if(sql.includes('INSERT INTO app_payment_transactions'))return [{insertId:151}];
+      return [{affectedRows:1}];
+    });
+    const res=await checkout();
+    expect(res.status).toBe(201);
+    expect(mock.create).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({quote:mixedQuote}));
+    expect(execute.mock.calls.filter(([sql])=>sql.includes('INSERT INTO app_payment_transactions'))).toHaveLength(1);
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({amount:73500,currency:'CHF'});
+    expect(res.body.nextAction).toBe('START_PAYMENT');
   });
 });

@@ -1,3 +1,4 @@
+import { storedJourneyService, journeyServiceSummary } from './journey-service-policy.js';
 import Decimal from 'decimal.js';
 import { one, query } from '../db/pool.js';
 import { AppError, notFound } from '../common/errors.js';
@@ -59,13 +60,13 @@ export function describePricingSection({serviceCode,sequenceNo=1,detailId=null,u
 
 export function breakdownFromQuote(quote,{serviceCode,quoteId=null,quoteIsValid=true}={}){
   const currency=quote.currency;
-  const sections=quote.legs.map((leg,index)=>describePricingSection({serviceCode,sequenceNo:leg.sequenceNo??index+1,
-    units:serviceCode==='CHAUFFEUR'?leg.billableHours??leg.billableUnits:leg.billableUnits??leg.durationDays,
+  const sections=quote.legs.map((leg,index)=>describePricingSection({serviceCode:leg.serviceCode??serviceCode,sequenceNo:leg.sequenceNo??index+1,
+    units:(leg.serviceCode??serviceCode)==='CHAUFFEUR'?leg.billableHours??leg.billableUnits:leg.billableUnits??leg.durationDays,
     discount:quote.__native?.discounts?.[index]??0,lines:{...leg.lines,currency},
     taxRate:(leg.lines.taxes??[]).reduce((total,t)=>total+Number(t.ratePercent??0),0),
     options:leg.lines.options??[],distanceKm:leg.distanceKm,isPickupAndCollection:leg.isPickupAndCollection}));
   const total=n(quote.total);
-  return {scope:'DRAFT',reservationId:null,quoteId,serviceCode,currency,validUntil:quote.validUntil??null,quoteIsValid,
+  return {scope:'DRAFT',reservationId:null,quoteId,serviceCode,...journeyServiceSummary(serviceCode,sections.map(s=>s.serviceCode)),currency,validUntil:quote.validUntil??null,quoteIsValid,
     sections,summary:{total,paid:0,amountDue:total},payment:{paymentId:null,paymentState:null,canPay:quoteIsValid}};
 }
 
@@ -84,7 +85,7 @@ export async function loadReservationPaymentBreakdown(reservationId){
   const native=await one(`SELECT r.is_pick_up_and_collection,${nativeCurrencySql()} AS currency,
     ${nativeServiceCodeSql()} AS serviceCode FROM reservations r WHERE r.id=? AND r.deleted_at IS NULL`,[reservationId]);
   if(!native)throw notFound('Booking not found');
-  const costs=await query(`SELECT c.*,d.days,d.is_extra_service,d.service_details,d.approximate_distance,
+  const costs=await query(`SELECT c.*,d.days,d.is_extra_service,d.service_details,d.pickup_details,d.approximate_distance,
     (SELECT rt.tax FROM reservation_taxes rt WHERE rt.reservation_details_id=d.id AND rt.status=1 ORDER BY rt.id DESC LIMIT 1) AS tax_rate
     FROM reservation_costs c JOIN reservation_details d ON d.id=c.reservation_details_id AND d.status=1 AND d.deleted_at IS NULL
     WHERE c.reservation_id=? AND c.status=1 ORDER BY COALESCE(d.sequence_no,d.id),c.id`,[reservationId]);
@@ -92,7 +93,7 @@ export async function loadReservationPaymentBreakdown(reservationId){
     o.quantity,o.amount AS unitAmount,o.total_amount AS amount,o.based_on AS basedOn,o.rate_type AS rateType
     FROM reservation_optional_costs o JOIN reservation_details d ON d.id=o.reservation_details_id AND d.status=1 AND d.deleted_at IS NULL
     WHERE o.reservation_id=? AND o.status=1 AND o.deleted_at IS NULL ORDER BY o.id`,[reservationId]);
-  const sections=costs.map((c,index)=>describePricingSection({serviceCode:native.serviceCode,sequenceNo:index+1,
+  const sections=costs.map((c,index)=>describePricingSection({serviceCode:storedJourneyService(native.serviceCode,c.pickup_details),sequenceNo:index+1,
     detailId:c.reservation_details_id,units:c.days,discount:c.discount,taxRate:c.tax_rate,
     distanceKm:c.approximate_distance,isPickupAndCollection:Boolean(native.is_pick_up_and_collection),
     isExtraService:Number(c.is_extra_service)===1,title:Number(c.is_extra_service)===1?plain(c.service_details)||'Additional expense':null,recorded:true,
@@ -103,7 +104,7 @@ export async function loadReservationPaymentBreakdown(reservationId){
     AND (custom_invoices IS NULL OR custom_invoices=0)`,[reservationId]);
   const total=n(sections.reduce((v,s)=>v.plus(s.totals.total),new Decimal(0))),paid=sum(receipts,'payment_amount');
   const allocation=allocateBookingPayments(sections,paid);
-  return {scope:'RESERVATION',reservationId:Number(reservationId),quoteId:null,serviceCode:native.serviceCode,currency:native.currency,
+  return {scope:'RESERVATION',reservationId:Number(reservationId),quoteId:null,serviceCode:native.serviceCode,...journeyServiceSummary(native.serviceCode,sections.filter(s=>!s.isExtraService).map(s=>s.serviceCode)),currency:native.currency,
     validUntil:null,quoteIsValid:null,sections,summary:{total,paid,amountDue:n(Decimal.max(0,new Decimal(total).minus(paid)))},
     payment:{paymentId:booking.paymentId,paymentState:booking.paymentState,canPay:booking.canRetryPayment},allocation};
 }

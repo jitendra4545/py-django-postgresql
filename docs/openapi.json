@@ -891,7 +891,8 @@
           "422": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "description": "Existing single-service payloads remain valid. For agent mixed bookings set legs[].serviceCode to TRANSFER or CHAUFFEUR, with a class appropriate to each service. At least one journey must match the draft service."
       }
     },
     "/bookings/drafts/{draftId}/quote": {
@@ -900,7 +901,7 @@
           "Bookings"
         ],
         "summary": "Create a 30-minute immutable seasonal quotation",
-        "description": "Uses legacy duration/season/country rates, optional extras, taxes, one-way charges and a date-available physical vehicle. CHF tax lines round to 0.05 with lines.roundingAdjustment reconciling the whole-CHF total. Chauffeur daily extras use option billing days, not hours. Transfer and chauffeur distance must be server-verified with Google Routes unless a configured city-pair transfer price applies. A supplied couponCode fails explicitly with COUPON_PRICING_UNAVAILABLE because coupon validation is not yet implemented.",
+        "description": "Uses legacy duration/season/country rates, optional extras, taxes, one-way charges and a date-available physical vehicle. CHF tax lines round to 0.05 with lines.roundingAdjustment reconciling the whole-CHF total. Chauffeur daily extras use option billing days, not hours. Transfer and chauffeur distance must be server-verified with Google Routes unless a configured city-pair transfer price applies. A supplied couponCode fails explicitly with COUPON_PRICING_UNAVAILABLE because coupon validation is not yet implemented. Each quote leg returns its effective serviceCode. serviceCodes and isMixedService identify the combined itinerary; one total and currency are retained.",
         "security": [
           {
             "bearerAuth": []
@@ -1006,7 +1007,7 @@
             "$ref": "#/components/responses/Paginated"
           }
         },
-        "description": "Includes all saved mobile bookings even when payment is deferred or failed. Each list item adds paymentId, paymentOption, paymentState and canRetryPayment. Optional status filter accepts PAYMENT_DUE and PAYMENT_FAILED."
+        "description": "Includes all saved mobile bookings even when payment is deferred or failed. Each list item adds paymentId, paymentOption, paymentState and canRetryPayment. Optional status filter accepts PAYMENT_DUE and PAYMENT_FAILED. Each reservation also returns serviceCodes and isMixedService."
       }
     },
     "/bookings/{reservationId}": {
@@ -1624,6 +1625,15 @@
                                 "type": "boolean"
                               }
                             }
+                          },
+                          "serviceCode": {
+                            "type": "string",
+                            "enum": [
+                              "TRANSFER",
+                              "CHAUFFEUR",
+                              "CAR_RENTAL"
+                            ],
+                            "description": "Effective journey service. Use this for pricing, vehicle class and service-specific screens."
                           }
                         }
                       }
@@ -2146,6 +2156,17 @@
                         "type": "string",
                         "nullable": true
                       }
+                    },
+                    "serviceCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Distinct effective service types in the itinerary."
+                    },
+                    "isMixedService": {
+                      "type": "boolean",
+                      "description": "True when transfer and chauffeur are both present. The top-level serviceCode remains the primary legacy type."
                     }
                   }
                 }
@@ -5608,19 +5629,36 @@
           },
           "notes": {
             "type": "string"
+          },
+          "serviceCode": {
+            "type": "string",
+            "enum": [
+              "TRANSFER",
+              "CHAUFFEUR",
+              "CAR_RENTAL"
+            ],
+            "description": "Optional. Defaults to draft serviceCode. Agency-agent drafts may combine TRANSFER and CHAUFFEUR only; CAR_RENTAL must remain separate."
+          },
+          "vehicleClassId": {
+            "type": "integer",
+            "description": "Service-specific class ID for this journey; falls back to BookingDetails.vehicleClassId when omitted."
+          },
+          "vehicleId": {
+            "type": "integer",
+            "description": "Optional requested physical vehicle."
           }
         }
       },
       "BookingDetails": {
         "type": "object",
         "required": [
-          "vehicleClassId",
           "passenger",
           "legs"
         ],
         "properties": {
           "vehicleClassId": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Optional default; every journey must have a valid class via this default or its own vehicleClassId."
           },
           "insuranceType": {
             "type": "string",

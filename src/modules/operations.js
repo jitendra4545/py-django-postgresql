@@ -1,3 +1,4 @@
+import { nativeJourneyServiceTypeSql, nativeJourneyServiceCodeSql } from '../services/journey-service-policy.js';
 import {assertVehicleCapacity} from '../services/vehicle-capacity.js';
 import { nativeServiceCodeSql, nativeCurrencySql, nativeLifecycleSql } from '../services/legacy-reservation-adapter.js';
 import { NATIVE_CONCIERGE_REQUESTS, NATIVE_VIP_REQUESTS } from '../services/legacy-read-adapters.js';
@@ -394,7 +395,7 @@ router.post(
     await syncClientAssignments({});
     const result = await transaction(async (connection) => {
       const [details] = await connection.execute(
-        `SELECT rd.*,arm.service_type FROM reservation_details rd JOIN reservations arm ON arm.id=rd.reservation_id WHERE rd.id=? AND rd.reservation_id=? AND rd.status=1 AND rd.deleted_at IS NULL AND COALESCE(rd.is_extra_service,0)=0 AND arm.status=1 AND ${nativeLifecycleSql('arm')} NOT IN ('COMPLETED','CANCELLED','PAYMENT_PENDING','PAYMENT_FAILED') FOR UPDATE`,
+        `SELECT rd.*,${nativeJourneyServiceTypeSql('rd','arm')} AS service_type FROM reservation_details rd JOIN reservations arm ON arm.id=rd.reservation_id WHERE rd.id=? AND rd.reservation_id=? AND rd.status=1 AND rd.deleted_at IS NULL AND COALESCE(rd.is_extra_service,0)=0 AND arm.status=1 AND ${nativeLifecycleSql('arm')} NOT IN ('COMPLETED','CANCELLED','PAYMENT_PENDING','PAYMENT_FAILED') FOR UPDATE`,
         [request.params.detailId, request.params.reservationId],
       );
       if (!details[0]) throw notFound('Confirmed booking leg not found');
@@ -516,7 +517,7 @@ router.get(
   ),
   asyncHandler(async (request, response) => {
     let leg=null;
-    if(request.query.detailId){leg=await one(`SELECT d.*,${nativeServiceCodeSql()} AS service_code FROM reservation_details d JOIN reservations r ON r.id=d.reservation_id WHERE d.id=? AND d.status=1 AND d.deleted_at IS NULL AND COALESCE(d.is_extra_service,0)=0`,[request.query.detailId]);if(!leg)throw notFound('Active booking leg not found');}
+    if(request.query.detailId){leg=await one(`SELECT d.*,${nativeJourneyServiceCodeSql('d')} AS service_code FROM reservation_details d JOIN reservations r ON r.id=d.reservation_id WHERE d.id=? AND d.status=1 AND d.deleted_at IS NULL AND COALESCE(d.is_extra_service,0)=0`,[request.query.detailId]);if(!leg)throw notFound('Active booking leg not found');}
     const items = await listAvailableVehicles({...request.query,
       ...(leg?{excludeReservationDetailId:leg.id,passengerCount:leg.passenger_count??1,luggageCount:leg.luggage_count??0,serviceCode:leg.service_code}:{}),
     });
@@ -530,7 +531,7 @@ router.post(
   asyncHandler(async (request, response) => {
     const assignment = await transaction(async (connection) => {
       const [details] = await connection.execute(
-        `SELECT rd.*,${nativeServiceCodeSql()} AS service_code FROM reservation_details rd JOIN reservations r ON r.id=rd.reservation_id
+        `SELECT rd.*,${nativeJourneyServiceCodeSql('rd')} AS service_code FROM reservation_details rd JOIN reservations r ON r.id=rd.reservation_id
           WHERE rd.id=? AND rd.reservation_id=? AND rd.status=1 AND rd.deleted_at IS NULL AND COALESCE(rd.is_extra_service,0)=0
           AND r.status=1 AND r.deleted_at IS NULL FOR UPDATE`,
         [request.params.detailId, request.params.reservationId],

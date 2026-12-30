@@ -1,3 +1,4 @@
+import { nativeJourneyServiceCodeSql } from '../services/journey-service-policy.js';
 import { ensureNativeAssignmentIdentity } from '../services/native-assignment-identity.js';
 import { NATIVE_DOCUMENTS } from '../services/legacy-read-adapters.js';
 import { syncClientAssignments } from '../services/client-assignment-sync.js';
@@ -47,7 +48,7 @@ const assignmentFor = async (auth, assignmentId, connection = null, lock = false
             ada.acknowledged_at, ada.declined_at, ada.decline_reason,
             ada.started_at, ada.completed_at, ada.assigned_by_user_id,
             ada.created_at, ada.updated_at,
-            r.reservation_no, rd.pick_up_location, rd.drop_off_location,
+            r.reservation_no, ${nativeJourneyServiceCodeSql('rd')} AS serviceCode, rd.pick_up_location, rd.drop_off_location,
             rd.pick_up_date, rd.pick_up_time, rd.drop_off_date, rd.drop_off_time,
             r.customer_id, c.full_name AS customer_name,
             rlm.pickup_details, rlm.dropoff_details, rlm.passenger_count, rlm.luggage_count,
@@ -136,11 +137,11 @@ router.get(
   asyncHandler(async (request, response) => {
     const [today, upcoming, summary] = await Promise.all([
       query(
-        `SELECT ada.id,ada.reservation_id AS reservationId,ada.status,ada.scheduled_start_at AS scheduledStartAt,rd.pick_up_location AS pickupAddress,rd.drop_off_location AS dropoffAddress,c.full_name AS customerName FROM ${MOBILE_DRIVER_ASSIGNMENTS} ada JOIN reservation_details rd ON rd.id=ada.reservation_details_id JOIN reservations r ON r.id=ada.reservation_id JOIN customers c ON c.id=r.customer_id WHERE ada.driver_id=? AND (DATE(ada.scheduled_start_at)=CURRENT_DATE OR (DATE(ada.scheduled_start_at)<CURRENT_DATE AND ada.status IN ${OPEN_ASSIGNMENT_SQL}) OR ada.status IN ${STARTED_ASSIGNMENT_SQL}) AND ada.status NOT IN ('DECLINED','CANCELLED') ORDER BY ada.scheduled_start_at`,
+        `SELECT ada.id,ada.reservation_id AS reservationId,ada.reservation_details_id AS journeyId,${nativeJourneyServiceCodeSql('rd')} AS serviceCode,ada.status,ada.scheduled_start_at AS scheduledStartAt,rd.pick_up_location AS pickupAddress,rd.drop_off_location AS dropoffAddress,c.full_name AS customerName FROM ${MOBILE_DRIVER_ASSIGNMENTS} ada JOIN reservation_details rd ON rd.id=ada.reservation_details_id JOIN reservations r ON r.id=ada.reservation_id JOIN customers c ON c.id=r.customer_id WHERE ada.driver_id=? AND (DATE(ada.scheduled_start_at)=CURRENT_DATE OR (DATE(ada.scheduled_start_at)<CURRENT_DATE AND ada.status IN ${OPEN_ASSIGNMENT_SQL}) OR ada.status IN ${STARTED_ASSIGNMENT_SQL}) AND ada.status NOT IN ('DECLINED','CANCELLED') ORDER BY ada.scheduled_start_at`,
         [request.auth.driverId],
       ),
       query(
-        `SELECT ada.id,ada.reservation_id AS reservationId,ada.status,ada.scheduled_start_at AS scheduledStartAt,rd.pick_up_location AS pickupAddress FROM ${MOBILE_DRIVER_ASSIGNMENTS} ada JOIN reservation_details rd ON rd.id=ada.reservation_details_id WHERE ada.driver_id=? AND DATE(ada.scheduled_start_at)>CURRENT_DATE AND ada.status NOT IN ${STARTED_ASSIGNMENT_SQL} AND ada.status NOT IN ('DECLINED','CANCELLED') ORDER BY ada.scheduled_start_at LIMIT 10`,
+        `SELECT ada.id,ada.reservation_id AS reservationId,ada.reservation_details_id AS journeyId,${nativeJourneyServiceCodeSql('rd')} AS serviceCode,ada.status,ada.scheduled_start_at AS scheduledStartAt,rd.pick_up_location AS pickupAddress FROM ${MOBILE_DRIVER_ASSIGNMENTS} ada JOIN reservation_details rd ON rd.id=ada.reservation_details_id JOIN reservations r ON r.id=ada.reservation_id WHERE ada.driver_id=? AND DATE(ada.scheduled_start_at)>CURRENT_DATE AND ada.status NOT IN ${STARTED_ASSIGNMENT_SQL} AND ada.status NOT IN ('DECLINED','CANCELLED') ORDER BY ada.scheduled_start_at LIMIT 10`,
         [request.auth.driverId],
       ),
       one(
@@ -490,7 +491,7 @@ router.get(
   asyncHandler(async (request, response) => {
     const { page, perPage, offset } = pagination(request.query);
     const items = await query(
-      `SELECT ada.id,ada.reservation_id AS reservationId,ada.status,ada.scheduled_start_at AS scheduledStartAt,ada.completed_at AS completedAt,rd.pick_up_location AS pickupAddress,rd.drop_off_location AS dropoffAddress,(COALESCE(rdv.pick_up_driver_cost,0)+COALESCE(rdv.drop_off_driver_cost,0)) AS earnings FROM ${MOBILE_DRIVER_ASSIGNMENTS} ada JOIN reservation_details rd ON rd.id=ada.reservation_details_id LEFT JOIN reservation_drivers rdv ON rdv.id=ada.legacy_reservation_driver_id WHERE ada.driver_id=? AND ada.status IN ('COMPLETED','NO_SHOW','CANCELLED') ORDER BY ada.updated_at DESC LIMIT ? OFFSET ?`,
+      `SELECT ada.id,ada.reservation_id AS reservationId,ada.status,ada.scheduled_start_at AS scheduledStartAt,ada.completed_at AS completedAt,ada.reservation_details_id AS journeyId,${nativeJourneyServiceCodeSql('rd')} AS serviceCode,rd.pick_up_location AS pickupAddress,rd.drop_off_location AS dropoffAddress,(COALESCE(rdv.pick_up_driver_cost,0)+COALESCE(rdv.drop_off_driver_cost,0)) AS earnings FROM ${MOBILE_DRIVER_ASSIGNMENTS} ada JOIN reservation_details rd ON rd.id=ada.reservation_details_id JOIN reservations r ON r.id=ada.reservation_id LEFT JOIN reservation_drivers rdv ON rdv.id=ada.legacy_reservation_driver_id WHERE ada.driver_id=? AND ada.status IN ('COMPLETED','NO_SHOW','CANCELLED') ORDER BY ada.updated_at DESC LIMIT ? OFFSET ?`,
       [request.auth.driverId, perPage, offset],
     );
     const total = await one(

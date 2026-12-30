@@ -6,7 +6,7 @@
           "Agent Booking Management"
         ],
         "summary": "List authorized agent bookings",
-        "description": "Active customer assignment and matching agency are mandatory. Date filters match any active journey; list preview uses first active journey. Payment status uses native receipts.",
+        "description": "Active customer assignment and matching agency are mandatory. Date filters match any active journey; list preview uses first active journey. Payment status uses native receipts. Service filtering includes either service in a mixed itinerary; serviceCode remains the primary service.",
         "operationId": "agentGetAgentBookings",
         "security": [
           {
@@ -274,6 +274,17 @@
                                 "type": "boolean"
                               }
                             }
+                          },
+                          "serviceCodes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Distinct effective service types in the itinerary."
+                          },
+                          "isMixedService": {
+                            "type": "boolean",
+                            "description": "True when transfer and chauffeur are both present. The top-level serviceCode remains the primary legacy type."
                           }
                         }
                       }
@@ -933,6 +944,15 @@
                                 "type": "boolean"
                               }
                             }
+                          },
+                          "serviceCode": {
+                            "type": "string",
+                            "enum": [
+                              "TRANSFER",
+                              "CHAUFFEUR",
+                              "CAR_RENTAL"
+                            ],
+                            "description": "Effective journey service. Use this for pricing, vehicle class and service-specific screens."
                           }
                         }
                       }
@@ -1342,6 +1362,17 @@
                           }
                         }
                       }
+                    },
+                    "serviceCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Distinct effective service types in the itinerary."
+                    },
+                    "isMixedService": {
+                      "type": "boolean",
+                      "description": "True when transfer and chauffeur are both present. The top-level serviceCode remains the primary legacy type."
                     }
                   }
                 }
@@ -2608,7 +2639,7 @@
           "Agent Booking Management"
         ],
         "summary": "List agent-owned quotation history",
-        "description": "Current agent-owned drafts and active roster only. Immutable quote snapshots; statuses derive from latest draft and validity.",
+        "description": "Current agent-owned drafts and active roster only. Immutable quote snapshots; statuses derive from latest draft and validity. Service filtering includes either service in a mixed itinerary; serviceCode remains the primary service.",
         "operationId": "agentGetAgentQuotes",
         "security": [
           {
@@ -2776,6 +2807,17 @@
                                 "type": "boolean"
                               }
                             }
+                          },
+                          "serviceCodes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Distinct effective service types in the itinerary."
+                          },
+                          "isMixedService": {
+                            "type": "boolean",
+                            "description": "True when transfer and chauffeur are both present. The top-level serviceCode remains the primary legacy type."
                           }
                         }
                       }
@@ -2888,7 +2930,17 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "properties": {}
+                        "properties": {
+                          "serviceCode": {
+                            "type": "string",
+                            "enum": [
+                              "TRANSFER",
+                              "CHAUFFEUR",
+                              "CAR_RENTAL"
+                            ],
+                            "description": "Effective journey service. Use this for pricing, vehicle class and service-specific screens."
+                          }
+                        }
                       }
                     },
                     "actions": {
@@ -2898,6 +2950,17 @@
                           "type": "boolean"
                         }
                       }
+                    },
+                    "serviceCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Distinct effective service types in the itinerary."
+                    },
+                    "isMixedService": {
+                      "type": "boolean",
+                      "description": "True when transfer and chauffeur are both present. The top-level serviceCode remains the primary legacy type."
                     }
                   }
                 }
@@ -3153,6 +3216,15 @@
                           "vehicleCategory": {
                             "type": "string",
                             "nullable": true
+                          },
+                          "serviceCode": {
+                            "type": "string",
+                            "enum": [
+                              "TRANSFER",
+                              "CHAUFFEUR",
+                              "CAR_RENTAL"
+                            ],
+                            "description": "Effective journey service. Use this for pricing, vehicle class and service-specific screens."
                           }
                         }
                       }
@@ -3160,6 +3232,17 @@
                     "expiresAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "serviceCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Distinct effective service types in the itinerary."
+                    },
+                    "isMixedService": {
+                      "type": "boolean",
+                      "description": "True when transfer and chauffeur are both present. The top-level serviceCode remains the primary legacy type."
                     }
                   }
                 }

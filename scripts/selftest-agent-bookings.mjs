@@ -36,3 +36,26 @@ test('mobile and mirrored native driver events are deduplicated',async()=>{calls
 test('route provider disabled fails explicitly and never invents a trace',async()=>{await assert.rejects(()=>agentRoutePreview(sampleJourney()),e=>e.status===503);});
 test('quote list scopes creator and agency; detail strips internal snapshot fields',async()=>{calls=[];fixtures={'q.id AS quoteId':[{quoteId:1,draftId:2,status:'ACTIVE',data:{__native:{providerCost:99},legs:[{vehicleClassId:56,lines:{total:10,options:[]}}]}}],'SELECT COUNT(*) AS total FROM app_quote_snapshots':[{total:1}]};const list=await listAgentQuotes(auth,{page:1,perPage:20});assert.equal(list.items[0].quoteNumber,'1');const q=await getAgentQuote(auth,1);assert.equal(q.journeys[0].total,10);assert.equal('__native' in q,false);assert.deepEqual(calls[0].params.slice(0,3),[71,81,91]);assert.match(calls[0].sql,/ac\.status='ACTIVE'/);});
 test('new source contains no schema mutations and payment module remains unchanged by design',()=>{for(const f of ['agent-booking-view.js','agent-booking-documents.js','agent-quotes.js','agent-payment-method.js'])assert.doesNotMatch(readFileSync(new URL('../src/services/'+f,import.meta.url),'utf8'),/\b(?:CREATE TABLE|ALTER TABLE|DROP TABLE)\b/i);});
+
+test('mixed reservations list and detail expose both services, preserve primary, and disable mixed return',async()=>{
+  calls=[];
+  fixtures={
+    'AS journeyCount':[{id:42,journeyId:11,serviceCode:'TRANSFER',mixedServiceFlag:1,journeyCount:2,dropoffAddress:'Hotel'}],
+    'SELECT COUNT(*) AS total FROM reservations':[{total:1}],
+    'r.special_note AS notes':[{id:42,reservationNo:'DL42',serviceCode:'TRANSFER',customerId:9,agencyId:91,customerName:'Demo Client',currency:'CHF',status:'CONFIRMED',legacyPaymentStatus:20,sourceChannel:'AGENCY_AGENT_APP'}],
+    'd.sequence_no,d.old_detail_id':[
+      {id:11,sequence_no:1,status:'COMPLETED',days:1,pick_up_location:'Airport',drop_off_location:'Hotel',pick_up_country_id:3,drop_off_country_id:3,pickup_details:'{"_dlJourneyServiceCode":"TRANSFER"}'},
+      {id:12,sequence_no:2,status:'ASSIGNED',days:5,pick_up_location:'Hotel',drop_off_location:'Airport',pick_up_country_id:3,drop_off_country_id:3,pickup_details:'{"_dlJourneyServiceCode":"CHAUFFEUR"}'},
+    ],
+  };
+  const list=await listAgentBookings(auth,{page:1,perPage:20,serviceCode:'CHAUFFEUR'});
+  assert.deepEqual(list.items[0].serviceCodes,['TRANSFER','CHAUFFEUR']);
+  assert.equal(list.items[0].isMixedService,true);
+  assert.equal(list.items[0].actions.canBookReturn,false);
+  assert.deepEqual(calls[0].params.slice(3,-2),['CHAUFFEUR','CHAUFFEUR']);
+  const b=await loadAgentBooking(auth,42);
+  assert.equal(b.serviceCode,'TRANSFER');
+  assert.equal(b.isMixedService,true);
+  assert.deepEqual(b.journeys.map(j=>[j.serviceCode,j.requestedHours]),[['TRANSFER',null],['CHAUFFEUR',5]]);
+  assert.equal(b.actions.canBookReturn,false);
+});

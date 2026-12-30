@@ -1,3 +1,4 @@
+import { nativeJourneyServiceTypeSql, nativeJourneyServiceCodeSql } from '../services/journey-service-policy.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../common/async-handler.js';
@@ -51,7 +52,7 @@ router.get('/workspace',validate(z.object({
   await getReservationForAccess(req.auth,q.reservationId);
   const balance=await refreshNativeBalancePayment(q.reservationId);
   const [legs,extras,vehicles,costs,payments]=await Promise.all([
-   query(`SELECT d.*,r.service_type FROM reservation_details d JOIN reservations r ON r.id=d.reservation_id
+   query(`SELECT d.*,${nativeJourneyServiceTypeSql()} AS service_type,${nativeJourneyServiceCodeSql()} AS serviceCode FROM reservation_details d JOIN reservations r ON r.id=d.reservation_id
     WHERE d.reservation_id=? AND d.status=1 AND d.deleted_at IS NULL ORDER BY d.id`,[q.reservationId]),
    query(`SELECT o.id,o.reservation_details_id AS legId,o.rental_option_id AS optionId,o.rental_option_text AS title,
     o.quantity,o.based_on AS basedOn,o.amount AS unitAmount,o.total_amount AS amount FROM reservation_optional_costs o
@@ -69,7 +70,7 @@ router.get('/workspace',validate(z.object({
   const paymentBreakdown=await loadReservationPaymentBreakdown(q.reservationId);
   return res.json({reservationId:q.reservationId,extras,vehicles,costs,nativePayments:payments,paymentBreakdown,
    financialPosition:balance.position??null,financialReview:balance.blocked?balance.reason:null,
-   legs:legs.filter(d=>Number(d.is_extra_service)!==1).map(d=>({id:d.id,status:d.mobile_leg_status,
+   legs:legs.filter(d=>Number(d.is_extra_service)!==1).map(d=>({id:d.id,serviceCode:d.serviceCode,status:d.mobile_leg_status,
    vehicleClassId:vehicles.find(v=>v.legId===d.id)?.vehicleClassId??d.vehicle_class_id,countryId:d.pick_up_country_id,cityId:d.pick_up_city_id,
    pickupAddress:d.pick_up_location,dropoffAddress:d.drop_off_location,passengerCount:d.passenger_count??1,luggageCount:d.luggage_count??0,
    vehicleStartAt:dateIso(d.pick_up_date,d.pick_up_time),vehicleEndAt:dateIso(d.drop_off_date??d.pick_up_date,d.drop_off_time??'23:59:59'),

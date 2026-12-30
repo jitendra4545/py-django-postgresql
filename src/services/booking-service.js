@@ -2,7 +2,7 @@ import { recordBookingStatusEvent } from './mobile-status-events.js';
 import crypto from 'node:crypto';
 import { v4 as uuid } from 'uuid';
 import { AppError } from '../common/errors.js';
-import { LEGACY_RESERVATION_STATUS } from '../config/constants.js';
+import { LEGACY_RESERVATION_STATUS, ROLES } from '../config/constants.js';
 import { calculateQuote } from './pricing.js';
 import { baseFeeTaxAmount } from './pricing-core.js';
 import { listClientAvailableVehicles } from './vehicle-availability.js';
@@ -13,6 +13,8 @@ import { effectiveLegEndAt } from './chauffeur-hours.js';
 import { query } from '../db/pool.js';
 import { loadNativeCoupon, applyNativeCoupon, reserveNativeCoupon } from './native-coupons.js';
 import { syncNativeCommissions } from './native-financials.js';
+import { journeyServiceCode, validateJourneyServices, journeyServiceSummary, pickupWithJourneyService } from './journey-service-policy.js';
+import { assertVehicleCapacity } from './vehicle-capacity.js';
 import { QUOTE_TAX_POLICY } from './quote-tax-policy.js';
 
 export const draftFingerprint = (draft) =>
@@ -42,15 +44,17 @@ export const buildDraftQuote = async (draft) => {
       'Vehicle class and at least one trip leg are required',
     );
   }
+  const mixed = validateJourneyServices(draft.service_code, details.legs, { allowMixed: Boolean(draft.created_by_agent_id) });
   const coupon = details.couponCode ? await loadNativeCoupon(query,details.couponCode) : null;
   const legQuotes = [];
   const selected = [];
   for (const [index, leg] of details.legs.entries()) {
+    const serviceCode=journeyServiceCode(draft.service_code,leg);
     const {passengerCount,luggageCount}=legCapacity(details,leg);
     const legClassId = leg.vehicleClassId ?? details.vehicleClassId;
     const requestedVehicleId = leg.vehicleId ?? details.vehicleId;
     const start = new Date(leg.startAt);
-    const effectiveEnd = effectiveLegEndAt(draft.service_code, leg);
+    const effectiveEnd = effectiveLegEndAt(serviceCode, leg);
     const requestedEnd = new Date(effectiveEnd ?? leg.startAt);
     const end = requestedEnd > start ? requestedEnd : new Date(start.getTime() + 60 * 60_000);
     const candidates = await listClientAvailableVehicles({
@@ -59,7 +63,7 @@ export const buildDraftQuote = async (draft) => {
       cityId: leg.pickup.cityId,
       startAt: start.toISOString(),
       endAt: end.toISOString(),
-      serviceCode: draft.service_code,
+      serviceCode,
       passengerCount,
       luggageCount,
     });
@@ -69,12 +73,16 @@ export const buildDraftQuote = async (draft) => {
       Number(Number(left.id)===Number(requestedVehicleId))):candidates;
     for(const candidate of orderedCandidates){
       if(selected.some(previous=>previous.vehicleId===candidate.id&&previous.start<end&&previous.end>start))continue;
+      if(mixed) {
+        try { await assertVehicleCapacity(null,candidate.id,passengerCount,luggageCount); }
+        catch(error) { if(error?.code==='VEHICLE_CAPACITY_EXCEEDED') continue; throw error; }
+      }
       vehicle=candidate;break;
     }
     // The PHP client saves its encrypted physical selection without a second
     // availability query. Preserve that compatibility for an existing draft;
     // new class-only selections still use the current client-ordered fleet.
-    if(!vehicle&&requestedVehicleId)vehicle={id:Number(requestedVehicleId)};
+    if(!mixed&&!vehicle&&requestedVehicleId)vehicle={id:Number(requestedVehicleId)};
     if (!vehicle) {
       throw new AppError(
         409,
@@ -84,7 +92,7 @@ export const buildDraftQuote = async (draft) => {
     }
     const distanceKm = await getVerifiedRouteKm(leg);
     const quote = await calculateQuote({
-      serviceCode: draft.service_code,
+      serviceCode,
       vehicleClassId: legClassId,
       countryId: leg.pickup.countryId,
       startAt: start.toISOString(),
@@ -106,6 +114,7 @@ export const buildDraftQuote = async (draft) => {
       startAt: start.toISOString(),
       endAt: end.toISOString(),
       ...quote,
+      serviceCode,
       vehicleClassId: legClassId,
     });
     selected.push({ vehicleId: vehicle.id, start, end });
@@ -118,6 +127,7 @@ export const buildDraftQuote = async (draft) => {
     __native: { taxPolicy: QUOTE_TAX_POLICY },
     currency: legQuotes[0].currency,
     legs: legQuotes,
+    ...journeyServiceSummary(draft.service_code, legQuotes.map(leg => leg.serviceCode)),
     total: Number(total.toFixed(2)),
     validUntil: new Date(Date.now() + 30 * 60_000).toISOString(),
   };
@@ -129,6 +139,7 @@ const sqlTime = (iso) => new Date(iso).toISOString().slice(11, 19);
 
 export const createLegacyReservation = async (connection, { draft, quote, auth }) => {
   const details = typeof draft.details === 'string' ? JSON.parse(draft.details) : draft.details;
+  const mixed = validateJourneyServices(draft.service_code, details.legs, { allowMixed: Boolean(draft.created_by_agent_id) && auth.role === ROLES.AGENCY_AGENT });
   // The original reservation service types are fixed (1=chauffeur,
   // 2=car rental, 3=transfer). The website `services` table is editorial;
   // its IDs must not be substituted for `reservations.service_type`.
@@ -140,6 +151,8 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
       'This service is not mapped to a legacy reservation service',
     );
   }
+  if(mixed && (!Array.isArray(quote.legs) || quote.legs.length !== details.legs.length))
+    throw new AppError(409,'QUOTE_SELECTION_CHANGED','Requote the mixed-service itinerary');
   const bookingUuid = uuid();
   // Lock the physical candidates before creating any reservation rows. This
   // serializes competing checkouts in this backend; the PHP website must also
@@ -153,11 +166,24 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
     if (!locks.length)
       throw new AppError(409, 'VEHICLE_UNAVAILABLE', 'The quoted vehicle is no longer available');
   }
+  const selectedWindows = [];
   for (const [index, leg] of details.legs.entries()) {
+    const serviceCode = journeyServiceCode(draft.service_code, leg);
     const quoted = quote.legs[index];
     const legClassId = leg.vehicleClassId ?? details.vehicleClassId;
     if (!legClassId || Number(quoted?.vehicleClassId ?? legClassId)!==Number(legClassId))
       throw new AppError(409,'QUOTE_SELECTION_CHANGED','Requote the selected journey vehicle and class');
+    if (mixed) {
+      if (quoted.serviceCode !== serviceCode) throw new AppError(409,'QUOTE_SELECTION_CHANGED','Requote the selected journey service');
+      const start=new Date(leg.startAt), end=new Date(effectiveLegEndAt(serviceCode,leg) ?? start.getTime()+3600000);
+      const {passengerCount,luggageCount}=legCapacity(details,leg);
+      const candidates=await listClientAvailableVehicles({vehicleClassId:legClassId,countryId:leg.pickup.countryId,cityId:leg.pickup.cityId,
+        startAt:start.toISOString(),endAt:end.toISOString(),serviceCode,passengerCount,luggageCount,connection});
+      if (!candidates.some(v=>Number(v.id)===Number(quoted.vehicleId)) || selectedWindows.some(w=>Number(w.vehicleId)===Number(quoted.vehicleId)&&w.start<end&&w.end>start))
+        throw new AppError(409,'VEHICLE_UNAVAILABLE','Requote the mixed-service booking; a journey vehicle is no longer available');
+      await assertVehicleCapacity(connection,quoted.vehicleId,passengerCount,luggageCount);
+      selectedWindows.push({vehicleId:quoted.vehicleId,start,end});
+    }
   }
   // The PHP Reservation model assigns DL + zero-padded (3614 + reservation ID).
   // Insert with a unique temporary value, then set the number once MySQL has
@@ -222,9 +248,10 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
   );
 
   for (const [index, leg] of details.legs.entries()) {
+    const serviceCode=journeyServiceCode(draft.service_code,leg);
     const {passengerCount,luggageCount}=legCapacity(details,leg);
     const endAt =
-      effectiveLegEndAt(draft.service_code, leg) ??
+      effectiveLegEndAt(serviceCode, leg) ??
       new Date(new Date(leg.startAt).getTime() + 3_600_000).toISOString();
     const legQuote = quote.legs[index];
     const [detailResult] = await connection.execute(
@@ -238,12 +265,12 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
       [
         reservationId,
         billableUnits({
-          serviceCode: draft.service_code,
+          serviceCode,
           startAt: leg.startAt,
           endAt,
           requestedHours: leg.requestedHours,
         }),
-        leg.isHourly ? 1 : 0,
+        (mixed ? serviceCode==='CHAUFFEUR' : leg.isHourly) ? 1 : 0,
         legQuote.distanceKm ?? 0,
         leg.pickup.address,
         leg.dropoff?.address ?? null,
@@ -273,7 +300,7 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
         leg.vehicleClassId ?? details.vehicleClassId,
         passengerCount,
         luggageCount,
-        JSON.stringify(leg.pickup),
+        JSON.stringify(pickupWithJourneyService(leg.pickup,serviceCode,mixed)),
         JSON.stringify(leg.dropoff ?? {}),
         details.passenger?.flightNumber ?? null,
         detailId,
@@ -320,7 +347,7 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
         legQuote.lines.oneWayCharge,
         legQuote.lines.chauffeurExtraCost,
         legQuote.lines.insuranceCost,
-        draft.service_code==='CAR_RENTAL' ? Math.round(legQuote.lines.netCost+legQuote.lines.totalTax) : legQuote.lines.netCost,
+        serviceCode==='CAR_RENTAL' ? Math.round(legQuote.lines.netCost+legQuote.lines.totalTax) : legQuote.lines.netCost,
         legQuote.lines.totalTax,
         legQuote.lines.total,
         auth.userId,
@@ -347,7 +374,7 @@ export const createLegacyReservation = async (connection, { draft, quote, auth }
           option.optionId,
           detailId,
           option.title,
-          LEGACY_SERVICE_TYPES[draft.service_code],
+          LEGACY_SERVICE_TYPES[serviceCode],
           option.rateType,
           option.quantity,
           option.basedOn,

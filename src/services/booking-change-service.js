@@ -1,3 +1,5 @@
+import { storedJourneyService, preserveJourneyServicePickup, JOURNEY_SERVICE_KEY } from './journey-service-policy.js';
+import { effectiveLegEndAt } from './chauffeur-hours.js';
 import {assertVehicleCapacity} from './vehicle-capacity.js';
 import { nativeServiceCodeSql, nativeLifecycleSql } from './legacy-reservation-adapter.js';
 import Decimal from 'decimal.js';
@@ -99,6 +101,8 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
     WHERE c.reservation_id=? AND c.status=1`, [reservation.id]);
   let afterTotal = round(extraTotals[0].total);
   for (const row of rows) {
+    const serviceCode=storedJourneyService(reservation.service_code,row.pickup_details);
+    const isMixedLeg=Boolean(parseJson(row.pickup_details)?.[JOURNEY_SERVICE_KEY]);
     const requested =
       (changes.legs ?? []).find((leg) => Number(leg.detailId) === Number(row.id)) ?? {};
     const currentPassenger = parseJson(row.service_details);
@@ -117,7 +121,12 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
     const currentStart = asIso(row.pick_up_date, row.pick_up_time);
     const currentEnd = asIso(row.drop_off_date, row.drop_off_time);
     const startAt = requested.startAt ?? currentStart;
-    const endAt = requested.endAt ?? currentEnd;
+    if (isMixedLeg && serviceCode === 'TRANSFER' && (!dropoff || requested.requestedHours != null))
+      throw new AppError(422,'INVALID_TRANSFER_CHANGE','Transfer journeys require a destination and cannot have chauffeur hours');
+    const endAt = serviceCode === 'CHAUFFEUR' && isMixedLeg &&
+      (requested.requestedHours != null || (requested.startAt && !requested.endAt))
+      ? effectiveLegEndAt(serviceCode,{startAt,endAt:requested.endAt,requestedHours:requested.requestedHours??Number(row.days)})
+      : requested.endAt ?? currentEnd;
     const [currentVehicles] = await connection.execute(
       'SELECT rv.vehicle_id,v.vehicle_class_id FROM reservation_vehicles rv JOIN vehicles v ON v.id=rv.vehicle_id WHERE rv.reservation_details_id=? AND rv.status=1 AND rv.deleted_at IS NULL LIMIT 1',
       [row.id],
@@ -130,12 +139,12 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
     const optionSelections=changes.options??nativeExtras.map(x=>({optionId:Number(x.id),quantity:Number(x.quantity)}));
     const existingOptions=changes.options===undefined&&Number(vehicleClassId)===Number(currentClassId)?nativeExtras:null;
     const days = billableUnits({
-      serviceCode: reservation.service_code,
+      serviceCode,
       startAt,
       endAt,
       requestedHours:
         requested.requestedHours ??
-        (reservation.service_code === 'CHAUFFEUR' ? Number(row.days) : undefined),
+        (serviceCode === 'CHAUFFEUR' ? Number(row.days) : undefined),
     });
     if (new Date(endAt) < new Date(startAt)) {
       throw new AppError(422, 'INVALID_BOOKING_DATES', 'Leg end must be after its start');
@@ -143,6 +152,7 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
     const inventoryChanged = Boolean(Object.hasOwn(changes.passenger??{},'count') || Object.hasOwn(changes.passenger??{},'luggageCount') ||
       requested.startAt ||
       requested.endAt ||
+      (isMixedLeg && serviceCode === 'CHAUFFEUR' && requested.requestedHours != null) ||
       requested.pickup ||
       Object.hasOwn(requested, 'dropoff') ||
       Number(vehicleClassId) !== Number(currentClassId),
@@ -155,7 +165,7 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
         cityId: pickup.cityId,
         startAt,
         endAt,
-        serviceCode: reservation.service_code,
+        serviceCode,
         connection,
         excludeReservationDetailId: row.id,
         passengerCount: passenger.count ?? row.passenger_count ?? 1,
@@ -211,7 +221,7 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
         WHERE id=?`,
       [
         days,
-        (requested.isHourly ?? Boolean(row.is_hourly)) ? 1 : 0,
+        (isMixedLeg ? serviceCode==='CHAUFFEUR' : (requested.isHourly ?? Boolean(row.is_hourly))) ? 1 : 0,
         distanceKm ?? row.approximate_distance,
         pickup.address,
         dropoff?.address ?? null,
@@ -239,7 +249,7 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
         vehicleClassId,
         passenger.count ?? row.passenger_count,
         passenger.luggageCount ?? row.luggage_count,
-        JSON.stringify(pickup),
+        JSON.stringify(preserveJourneyServicePickup(pickup,row.pickup_details,reservation.service_code)),
         JSON.stringify(dropoff ?? {}),
         passenger.flightNumber ?? row.flight_number,
         row.id,
@@ -283,14 +293,14 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
       continue;
     }
     const quote = await calculateQuote({
-      serviceCode: reservation.service_code,
+      serviceCode,
       vehicleClassId,
       countryId: pickup.countryId,
       startAt,
       endAt,
       requestedHours:
         requested.requestedHours ??
-        (reservation.service_code === 'CHAUFFEUR' ? Number(row.days) : undefined),
+        (serviceCode === 'CHAUFFEUR' ? Number(row.days) : undefined),
       distanceKm,
       insuranceType: changes.insuranceType ?? draftDetails.insuranceType,
       pickupCityId: pickup.cityId,
@@ -313,7 +323,7 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
     pickupCollection ||= quote.isPickupAndCollection;
     const [priorCosts]=await connection.execute('SELECT discount FROM reservation_costs WHERE reservation_details_id=? AND status=1 ORDER BY id DESC LIMIT 1 FOR UPDATE',[row.id]);
     const retainedDiscount=Math.min(Number(priorCosts[0]?.discount??0),quote.lines.netCost);
-    if(retainedDiscount>0)quote.lines=discountQuoteLines(quote.lines,retainedDiscount,quote.currency,reservation.service_code);
+    if(retainedDiscount>0)quote.lines=discountQuoteLines(quote.lines,retainedDiscount,quote.currency,serviceCode);
     await connection.execute(
       'UPDATE reservation_costs SET status=0,updated_at=NOW() WHERE reservation_details_id=? AND status=1',
       [row.id],
@@ -335,7 +345,7 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
         quote.lines.oneWayCharge,
         quote.lines.chauffeurExtraCost,
         quote.lines.insuranceCost,
-        reservation.service_code==='CAR_RENTAL'?Math.round(quote.lines.netCost+quote.lines.totalTax):quote.lines.netCost,
+        serviceCode==='CAR_RENTAL'?Math.round(quote.lines.netCost+quote.lines.totalTax):quote.lines.netCost,
         quote.lines.totalTax,
         quote.lines.total,
         actorUserId,
@@ -366,7 +376,7 @@ export const applyApprovedBookingChange = async (connection, { changeRequest, ac
           option.optionId,
           row.id,
           option.title,
-          LEGACY_SERVICE_TYPES[reservation.service_code],
+          LEGACY_SERVICE_TYPES[serviceCode],
           option.rateType,
           option.quantity,
           option.basedOn,

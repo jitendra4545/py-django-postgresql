@@ -44,7 +44,7 @@ router.post('/shared-booking/redeem',privateHeaders,rate,validate(z.object({toke
   // Recheck issuing agent, current assignment, customer and agency. Do not
   // use the bearer token as a login credential or expose other booking APIs.
   const view=await loadAgentBooking(auth,claims.reservationId);
-  response.json({reservationNo:view.reservationNo,serviceCode:view.serviceCode,status:view.status,journeys:view.journeys.map(j=>({sequenceNo:j.sequenceNo,pickup:j.pickup?{address:j.pickup.address,date:j.pickup.date,time:j.pickup.time,timezone:j.pickup.timezone}:null,dropoff:j.dropoff?{address:j.dropoff.address,date:j.dropoff.date,time:j.dropoff.time,timezone:j.dropoff.timezone}:null,vehicleCategory:j.vehicle?.category??null})),expiresAt:new Date(claims.exp*1000).toISOString()});
+  response.json({reservationNo:view.reservationNo,serviceCode:view.serviceCode,serviceCodes:view.serviceCodes,isMixedService:view.isMixedService,status:view.status,journeys:view.journeys.map(j=>({sequenceNo:j.sequenceNo,serviceCode:j.serviceCode,pickup:j.pickup?{address:j.pickup.address,date:j.pickup.date,time:j.pickup.time,timezone:j.pickup.timezone}:null,dropoff:j.dropoff?{address:j.dropoff.address,date:j.dropoff.date,time:j.dropoff.time,timezone:j.dropoff.timezone}:null,vehicleCategory:j.vehicle?.category??null})),expiresAt:new Date(claims.exp*1000).toISOString()});
 }));
 // Only these new namespaces are intercepted; all pre-existing agent, client,
 // chauffeur, payment and operations routes remain unchanged.
